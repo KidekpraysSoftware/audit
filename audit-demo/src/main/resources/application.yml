@@ -1,0 +1,33 @@
+server:
+  port: 18080
+  shutdown: graceful
+
+spring:
+  application:
+    name: audit-demo
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:35432/audit
+    username: audit
+    password: audit-local
+    hikari:
+      maximum-pool-size: 4
+      connection-timeout: 3000
+      data-source-properties:
+        connectTimeout: 2
+        socketTimeout: 4
+        options: "-c statement_timeout=2500 -c lock_timeout=1500"
+  lifecycle:
+    timeout-per-shutdown-phase: 8s
+  mvc:
+    async:
+      request-timeout: 40s
+
+audit:
+  enabled: true
+  main-bootstrap-servers: 127.0.0.1:39093
+  reserve-bootstrap-servers: 127.0.0.1:49093
+  schema-action: update
+
+logging:
+  level:
+    org.apache.kafka: ERROR

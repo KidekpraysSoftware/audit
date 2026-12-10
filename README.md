@@ -1,0 +1,78 @@
+# KidekAudit Spring Integration
+
+Библиотека доставки аудита для Java 21 и Spring Boot 3.5. Входная очередь и опрос реализованы через `QueueChannel` и `PollingConsumer` в контексте приложения Spring Boot.
+
+| Модуль и пакет | Назначение |
+| --- | --- |
+| `audit-spring-boot-starter` · `api` | `AuditService`, базовый класс события и счётчики |
+| `config` | Автоконфигурация и настройки Spring Boot |
+| `ingress` | Ограниченный буфер Spring Integration |
+| `delivery` | Обработка, пакетная резервная запись и вычитка |
+| `kafka` | Асинхронная отправка в Main и Reserve |
+| `persistence` | Hibernate, сущность аудита и MapStruct |
+| `audit-demo` | Демоприложение с `CreateConsentEvent` и HTTP-заглушкой |
+
+## Запуск
+
+```powershell
+docker compose up -d --wait postgres kafka-main kafka-reserve
+mvn package
+java -jar audit-demo/target/audit-demo-0.1.0-SNAPSHOT.jar
+```
+
+```powershell
+curl.exe -i -X POST http://127.0.0.1:18080/consents/00000000-0000-0000-0000-000000000001
+```
+
+HTTP `202` возвращается после Kafka ACK или коммита PostgreSQL. `Audit-Event-Id` содержит UUID. Для повтора с тем же UUID передайте его в заголовке `Idempotency-Key`. PostgreSQL доступен на порту `35432`, Main Kafka на `39093`, Reserve Kafka на `49093`.
+
+Для четырёх Docker-реплик сначала запустите одну с обновлением схемы. Следующий запуск проверяет уже созданную схему.
+
+```powershell
+$env:AUDIT_SCHEMA_ACTION = 'update'
+docker compose --profile containers up -d --wait --build --scale audit=1 audit
+$env:AUDIT_SCHEMA_ACTION = 'validate'
+docker compose --profile containers up -d --wait --scale audit=4 audit
+docker compose port --index 1 audit 18080
+```
+
+## Подключение к микросервису
+
+Установите артефакт в локальный Maven-репозиторий командой `mvn install`. Подключите зависимость `org.kidekdev:audit-spring-boot-starter:0.1.0-SNAPSHOT` и драйвер PostgreSQL. Стартер берёт `DataSource` приложения и создаёт собственную фабрику сессий Hibernate для `AuditEventEntity`. Если в приложении несколько источников данных, Spring использует `@Primary`.
+
+```yaml
+audit:
+  enabled: true
+  main-bootstrap-servers: main-kafka:9092
+  reserve-bootstrap-servers: reserve-kafka:9092
+  topic: audit
+  database-schema: public
+  schema-action: validate
+```
+
+Внедрите `org.kidekdev.springaudit.api.AuditService` и передайте неизменяемое событие, унаследованное от `AuditEvent`.
+
+```java
+CompletionStage<Void> receipt = auditService.audit(event);
+```
+
+Вызов помещает событие в память и возвращает подтверждение, которое завершается асинхронно. При переполнении буфера или закрытом приёме stage завершается исключением. Не ждите `receipt` на рабочем потоке микросервиса, если ответ не зависит от подтверждения аудита. При неизвестном результате повторите исходное событие с прежним UUID.
+
+## Доставка и настройки
+
+- Main получает событие первым. При ошибке отправки сервис пробует Reserve с тем же UUID. Если попытка в Reserve не удалась, событие сохраняется в PostgreSQL. При насыщении слотов отправки Main диспетчер сразу направляет событие в резервную запись.
+- При 300 событиях во входной очереди диспетчер передаёт накопившийся снимок фоновому потоку записи. По умолчанию экземпляр принимает до 1 024 неподтверждённых событий, а писатель сохраняет пачки до 128 событий. Настройки доступны как `audit.ingress-flush-threshold`, `audit.capacity` и `audit.batch-size`. Порог 0 отключает сброс по длине очереди.
+- `audit.kafka-max-block` и `audit.kafka-delivery-timeout` по умолчанию равны 1 и 8 секундам. Их можно увеличить до `60s` и `120s`. Параметры подключения и безопасности задаются через `audit.main-properties` и `audit.reserve-properties`.
+- Вычитка использует `SKIP LOCKED`. Сервис фиксирует аренду в Hibernate и освобождает сессию до отправки. После Kafka ACK отдельная транзакция удаляет запись при совпадении токена аренды. Hibernate выполняет запись, обновление и удаление. MapStruct переносит данные между записью и сущностью.
+- При штатной остановке `@PreDestroy` пытается записать неподтверждённые события в PostgreSQL. Бюджет на остановку аудита настраивается через `audit.shutdown-timeout` и по умолчанию равен 30 секундам. Заложите его после ожидания остановки HTTP в общий бюджет завершения пода.
+- При принудительном завершении процесса возможна потеря событий из памяти. После неизвестного результата Kafka или падения между ACK и удалением из БД возможна повторная доставка с тем же UUID.
+
+## Проверки
+
+```powershell
+mvn test
+docker compose up -d --wait postgres kafka-main kafka-reserve
+mvn -Pdocker-it verify
+```
+
+Тесты проверяют переключение на Reserve, устойчивое подтверждение, сброс 300 событий и `@PreDestroy`. Docker-профиль временно останавливает Kafka из этого Compose, сверяет UUID при восстановлении и проверяет конкурентную вычитку PostgreSQL четырьмя воркерами Hibernate.
