@@ -75,6 +75,32 @@ class KafkaAuditPublisherTest {
     }
 
     @Test
+    void routesDirectlyToReserveAfterTheMainCircuitOpens() throws Exception {
+        var publisher = publisher();
+        try {
+            for (int attempt = 1; attempt <= 4; attempt++) {
+                int expectedSends = attempt;
+                var result = publisher.send(id, payload, LIVE).orElseThrow().toCompletableFuture();
+                await(() -> main.history().size() == expectedSends);
+                assertTrue(main.errorNext(new TimeoutException("Main ACK timed out")));
+                await(() -> reserve.history().size() == expectedSends);
+                assertTrue(reserve.completeNext());
+                result.get(5, TimeUnit.SECONDS);
+            }
+
+            var result = publisher.send(id, payload, LIVE).orElseThrow().toCompletableFuture();
+            await(() -> reserve.history().size() == 5 || main.history().size() > 4);
+            assertEquals(4, main.history().size());
+            assertEquals(5, reserve.history().size());
+            assertTrue(reserve.completeNext());
+            result.get(5, TimeUnit.SECONDS);
+            assertEquals(0, publisher.inFlight());
+        } finally {
+            publisher.close(Duration.ZERO);
+        }
+    }
+
+    @Test
     void usesBothTemplatesForTheRecoveryTimeout() {
         var publisher = new KafkaAuditPublisher(
                 template(main, "main-audit", 700, 2_000),
