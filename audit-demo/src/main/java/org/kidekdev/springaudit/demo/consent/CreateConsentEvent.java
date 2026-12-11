@@ -1,14 +1,22 @@
 package org.kidekdev.springaudit.demo.consent;
 
 import org.kidekdev.springaudit.api.AuditEvent;
+import org.kidekdev.springaudit.api.AuditMessage;
 
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
-
 public final class CreateConsentEvent extends AuditEvent {
+    private final UUID consentId;
+
     public CreateConsentEvent(UUID id, Instant occurredAt, UUID consentId) {
-        super(id, occurredAt, "consent.created.v1", consentId.toString().getBytes(UTF_8));
+        super(id, occurredAt, "consent.created.v1");
+        this.consentId = Objects.requireNonNull(consentId);
+    }
+
+    @Override
+    public AuditMessage toMessage(String serviceName) {
+        return new ConsentAuditMessage(id(), serviceName, getOccurredAt(), getType(), consentId);
     }
 }

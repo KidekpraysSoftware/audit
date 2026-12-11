@@ -1,9 +1,12 @@
 package org.kidekdev.springaudit.config;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import org.kidekdev.springaudit.delivery.AuditDelivery;
 import org.kidekdev.springaudit.delivery.AuditRepository;
 import org.kidekdev.springaudit.kafka.KafkaAuditPublisher;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.data.jpa.JpaRepositoriesAutoConfiguration;
@@ -28,8 +31,10 @@ public class AuditAutoConfiguration {
 
     @Bean(destroyMethod = "")
     AuditDelivery auditService(AuditProperties settings, AuditRepository repository,
-                               @Qualifier("auditIngressChannel") QueueChannel ingress) {
-        return new AuditDelivery(settings, repository, new KafkaAuditPublisher(settings), ingress);
+                               @Qualifier("auditIngressChannel") QueueChannel ingress, ObjectMapper json,
+                               @Value("${spring.application.name:application}") String serviceName) {
+        var writer = json.writer().without(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        return new AuditDelivery(settings, repository, new KafkaAuditPublisher(settings), ingress, writer, serviceName);
     }
 
     @Bean

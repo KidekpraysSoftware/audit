@@ -2,8 +2,8 @@ package org.kidekdev.springaudit.demo.persistence;
 
 import jakarta.persistence.LockModeType;
 import org.junit.jupiter.api.Test;
-import org.kidekdev.springaudit.delivery.AuditRecord;
 import org.kidekdev.springaudit.delivery.Claim;
+import org.kidekdev.springaudit.delivery.SerializedAuditMessage;
 import org.kidekdev.springaudit.demo.support.DockerAuditLab;
 import org.kidekdev.springaudit.demo.support.TestSchema;
 import org.kidekdev.springaudit.persistence.AuditEntityMapperImpl;
@@ -34,14 +34,14 @@ class AuditRepositoryIT {
              var threads = Executors.newFixedThreadPool(4);
              var entityManager = schema.entityManagerFactory().createEntityManager()) {
             var repository = schema.repository();
-            var events = IntStream.range(0, 64)
-                    .mapToObj(index -> new AuditRecord(UUID.randomUUID(), Instant.now(), "test", new byte[]{(byte) index}))
+            var messages = IntStream.range(0, 64)
+                    .mapToObj(index -> new SerializedAuditMessage(UUID.randomUUID(), "{\"subject\":\"согласие %d\"}".formatted(index)))
                     .toList();
-            repository.saveBatch(events);
-            repository.saveBatch(events);
+            repository.saveBatch(messages);
+            repository.saveBatch(messages);
             assertEquals(64, schema.count());
 
-            UUID locked = events.getFirst().id();
+            UUID locked = messages.getFirst().id();
             var lock = entityManager.getTransaction();
             lock.begin();
             List<Claim> claims;
@@ -59,9 +59,10 @@ class AuditRepositoryIT {
                 claims = List.copyOf(result);
                 var ids = new HashSet<UUID>();
                 for (var claim : claims) {
-                    assertFalse(claim.events().isEmpty());
-                    for (var event : claim.events()) {
-                        assertTrue(ids.add(event.id()), "Two workers claimed the same UUID");
+                    assertFalse(claim.messages().isEmpty());
+                    for (var message : claim.messages()) {
+                        assertTrue(ids.add(message.id()), "Two workers claimed the same UUID");
+                        assertTrue(messages.contains(message));
                     }
                 }
                 assertEquals(63, ids.size());
@@ -70,14 +71,14 @@ class AuditRepositoryIT {
                 lock.rollback();
             }
             for (var claim : claims) {
-                assertEquals(claim.events().size(), repository.finish(claim.token(), claim.events().stream()
-                        .map(AuditRecord::id).collect(Collectors.toMap(Function.identity(), id -> ACKNOWLEDGED))));
+                assertEquals(claim.messages().size(), repository.finish(claim.token(), claim.messages().stream()
+                        .map(SerializedAuditMessage::id).collect(Collectors.toMap(Function.identity(), id -> ACKNOWLEDGED))));
             }
             assertEquals(1, schema.count());
             var expired = repository.claim(1, Duration.ZERO);
             var remaining = repository.claim(1, Duration.ofSeconds(30));
-            assertEquals(locked, expired.events().getFirst().id());
-            assertEquals(locked, remaining.events().getFirst().id());
+            assertEquals(locked, expired.messages().getFirst().id());
+            assertEquals(locked, remaining.messages().getFirst().id());
             assertEquals(0, repository.finish(expired.token(), Map.of(locked, ACKNOWLEDGED)));
             assertEquals(0, repository.finish(remaining.token(), Map.of(locked, FAILED)));
             var pendingRetry = entityManager.find(AuditEventEntity.class, locked);
@@ -89,7 +90,7 @@ class AuditRepositoryIT {
             }, Duration.ofSeconds(5));
             assertEquals(0, schema.count());
             System.out.printf("Four Spring Data JPA workers claimed %s rows without overlap and skipped one locked row%n",
-                    claims.stream().map(claim -> claim.events().size()).toList());
+                    claims.stream().map(claim -> claim.messages().size()).toList());
         }
     }
 
@@ -99,9 +100,9 @@ class AuditRepositoryIT {
              var threads = Executors.newSingleThreadExecutor();
              var entityManager = schema.entityManagerFactory().createEntityManager()) {
             UUID id = UUID.randomUUID();
-            var original = new AuditRecord(id, Instant.now(), "original", new byte[]{1});
-            var duplicate = new AuditRecord(id, Instant.now(), "duplicate", new byte[]{2});
-            var other = new AuditRecord(UUID.randomUUID(), Instant.now(), "other", new byte[]{3});
+            var original = new SerializedAuditMessage(id, "{\"name\":\"original\"}");
+            var duplicate = new SerializedAuditMessage(id, "{\"name\":\"duplicate\"}");
+            var other = new SerializedAuditMessage(UUID.randomUUID(), "{\"name\":\"other\"}");
             var transaction = entityManager.getTransaction();
             transaction.begin();
             try {
@@ -120,7 +121,7 @@ class AuditRepositoryIT {
             }
             entityManager.clear();
             assertEquals(2, schema.count());
-            assertEquals(original.type(), entityManager.find(AuditEventEntity.class, id).getType());
+            assertEquals(original.json(), entityManager.find(AuditEventEntity.class, id).getBody());
         }
     }
 }

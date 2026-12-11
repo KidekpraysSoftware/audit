@@ -7,8 +7,8 @@ import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.kidekdev.springaudit.config.AuditProperties;
 import org.kidekdev.springaudit.delivery.AuditPublisher;
-import org.kidekdev.springaudit.delivery.AuditRecord;
 import org.kidekdev.springaudit.delivery.Lane;
+import org.kidekdev.springaudit.delivery.SerializedAuditMessage;
 
 import java.time.Duration;
 import java.util.HashMap;
@@ -60,25 +60,25 @@ public final class KafkaAuditPublisher implements AuditPublisher {
     }
 
     @Override
-    public Optional<CompletionStage<Void>> send(AuditRecord event, Lane lane) {
+    public Optional<CompletionStage<Void>> send(SerializedAuditMessage message, Lane lane) {
         if (closing) {
             return Optional.empty();
         }
         var mainResult = new CompletableFuture<Void>();
-        return switch (main.send(event, lane, mainResult)) {
-            case STARTED -> Optional.of(mainResult.exceptionallyCompose(failure -> sendToReserve(event, lane)
+        return switch (main.send(message, lane, mainResult)) {
+            case STARTED -> Optional.of(mainResult.exceptionallyCompose(failure -> sendToReserve(message, lane)
                     .orElseGet(() -> CompletableFuture.failedFuture(failure))));
-            case UNAVAILABLE -> sendToReserve(event, lane);
+            case UNAVAILABLE -> sendToReserve(message, lane);
             case SATURATED -> Optional.empty();
         };
     }
 
-    private Optional<CompletionStage<Void>> sendToReserve(AuditRecord event, Lane lane) {
+    private Optional<CompletionStage<Void>> sendToReserve(SerializedAuditMessage message, Lane lane) {
         if (closing) {
             return Optional.empty();
         }
         var reserveResult = new CompletableFuture<Void>();
-        return reserve.send(event, lane, reserveResult) == Attempt.STARTED ? Optional.of(reserveResult) : Optional.empty();
+        return reserve.send(message, lane, reserveResult) == Attempt.STARTED ? Optional.of(reserveResult) : Optional.empty();
     }
 
     @Override

@@ -20,9 +20,9 @@ final class MemoryRepository implements AuditRepository {
     }
 
     @Override
-    public void saveBatch(List<AuditRecord> events) {
+    public void saveBatch(List<SerializedAuditMessage> messages) {
         beforeSave.run();
-        events.forEach(event -> ids.add(event.id()));
+        messages.forEach(message -> ids.add(message.id()));
     }
 
     @Override

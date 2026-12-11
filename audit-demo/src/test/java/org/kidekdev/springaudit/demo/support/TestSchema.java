@@ -9,6 +9,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 import javax.sql.DataSource;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.kidekdev.springaudit.demo.support.DockerAuditLab.MAIN;
@@ -42,6 +44,14 @@ public final class TestSchema implements AutoCloseable {
 
     public long count() {
         return jdbc.queryForObject("select count(*) from " + name + ".audit_event", Long.class);
+    }
+
+    public Map<UUID, String> bodies() {
+        var bodies = new HashMap<UUID, String>();
+        jdbc.query("select id, body from " + name + ".audit_event", row -> {
+            bodies.put(row.getObject("id", UUID.class), row.getString("body"));
+        });
+        return bodies;
     }
 
     public AuditRepository repository() {

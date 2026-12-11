@@ -1,13 +1,15 @@
 package org.kidekdev.springaudit.delivery;
 
-import org.kidekdev.springaudit.api.AuditService;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectWriter;
+import jakarta.annotation.PreDestroy;
 import org.kidekdev.springaudit.api.AuditEvent;
+import org.kidekdev.springaudit.api.AuditService;
 import org.kidekdev.springaudit.api.AuditStats;
 import org.kidekdev.springaudit.config.AuditProperties;
 import org.kidekdev.springaudit.ingress.SpringAuditIngress;
 import org.springframework.integration.channel.QueueChannel;
 import org.springframework.integration.endpoint.PollingConsumer;
-import jakarta.annotation.PreDestroy;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -27,14 +29,18 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.LongAdder;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.kidekdev.springaudit.delivery.Lane.LIVE;
 
 public final class AuditDelivery implements AuditService, AutoCloseable {
     private static final System.Logger LOG = System.getLogger(AuditDelivery.class.getName());
+    private static final int MAX_MESSAGE_BYTES = 64 * 1024;
 
     private final AuditProperties config;
     private final AuditRepository repository;
     private final AuditPublisher publisher;
+    private final ObjectWriter messageWriter;
+    private final String serviceName;
     private final SpringAuditIngress<Pending> ingress;
     private final RecoveryWorker recovery;
     private final ArrayBlockingQueue<Pending> backup;
@@ -56,10 +62,12 @@ public final class AuditDelivery implements AuditService, AutoCloseable {
     private volatile long flushDeadline;
 
     public AuditDelivery(AuditProperties config, AuditRepository repository, AuditPublisher publisher,
-                         QueueChannel channel) {
+                         QueueChannel channel, ObjectWriter messageWriter, String serviceName) {
         this.config = config;
         this.repository = repository;
         this.publisher = publisher;
+        this.messageWriter = messageWriter;
+        this.serviceName = serviceName;
         backup = new ArrayBlockingQueue<>(config.getCapacity());
         ingress = new SpringAuditIngress<>(channel, Pending.class);
         recovery = new RecoveryWorker(repository, publisher, config.getLease(), recovered::add);
@@ -73,7 +81,14 @@ public final class AuditDelivery implements AuditService, AutoCloseable {
 
     @Override
     public CompletionStage<Void> audit(AuditEvent event) {
-        var entry = new Pending(Objects.requireNonNull(event), new CompletableFuture<>());
+        Objects.requireNonNull(event);
+        Pending entry;
+        try {
+            entry = new Pending(serialize(event), new CompletableFuture<>());
+        } catch (JsonProcessingException | RuntimeException e) {
+            rejected.increment();
+            return CompletableFuture.failedStage(e);
+        }
         synchronized (admission) {
             if (!accepting || pending.size() >= config.getCapacity()) {
                 rejected.increment();
@@ -88,6 +103,18 @@ public final class AuditDelivery implements AuditService, AutoCloseable {
             }
         }
         return entry.receipt().minimalCompletionStage();
+    }
+
+    private SerializedAuditMessage serialize(AuditEvent event) throws JsonProcessingException {
+        var message = event.toMessage(serviceName);
+        if (!event.id().equals(message.id())) {
+            throw new IllegalArgumentException("Audit message must use the event UUID");
+        }
+        byte[] json = messageWriter.writeValueAsBytes(message);
+        if (json.length > MAX_MESSAGE_BYTES) {
+            throw new IllegalArgumentException("Audit message exceeds 64 KiB");
+        }
+        return new SerializedAuditMessage(message.id(), new String(json, UTF_8));
     }
 
     @Override
@@ -119,7 +146,7 @@ public final class AuditDelivery implements AuditService, AutoCloseable {
             return;
         }
         try {
-            var send = publisher.send(AuditRecord.from(entry.event()), LIVE);
+            var send = publisher.send(entry.message(), LIVE);
             if (send.isEmpty()) {
                 backup.add(entry);
                 return;
@@ -190,7 +217,7 @@ public final class AuditDelivery implements AuditService, AutoCloseable {
 
     private boolean persist(List<Pending> batch) {
         try {
-            repository.saveBatch(batch.stream().map(entry -> AuditRecord.from(entry.event())).toList());
+            repository.saveBatch(batch.stream().map(Pending::message).toList());
         } catch (RuntimeException e) {
             databaseFailures.increment();
             LOG.log(System.Logger.Level.DEBUG, "Audit backup write failed: {0}", e.getClass().getSimpleName());
@@ -280,7 +307,7 @@ public final class AuditDelivery implements AuditService, AutoCloseable {
         synchronized (admission) {
             for (Pending entry : pending) {
                 completions.execute(() -> entry.receipt().completeExceptionally(
-                        new TimeoutException("No durable audit acknowledgment before shutdown: " + entry.event().id())));
+                        new TimeoutException("No durable audit acknowledgment before shutdown: " + entry.message().id())));
             }
             if (!pending.isEmpty()) {
                 LOG.log(System.Logger.Level.WARNING, "Stopped with {0} unconfirmed audit events", pending.size());

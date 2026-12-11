@@ -44,20 +44,20 @@ final class RecoveryWorker implements AutoCloseable {
         }
         try {
             var claim = repository.claim(Math.min(slots, 32), lease);
-            if (claim.events().isEmpty()) {
+            if (claim.messages().isEmpty()) {
                 nextPoll = System.nanoTime() + Duration.ofSeconds(1).toNanos();
                 return;
             }
             var sends = new LinkedHashMap<UUID, CompletableFuture<Delivery>>();
-            for (AuditRecord event : claim.events()) {
+            for (SerializedAuditMessage message : claim.messages()) {
                 if (executor.isShutdown()) {
                     return;
                 }
-                CompletableFuture<Delivery> result = publisher.send(event, RECOVERY)
+                CompletableFuture<Delivery> result = publisher.send(message, RECOVERY)
                         .map(send -> send.handle((ignored, error) -> error == null ? Delivery.ACKNOWLEDGED : Delivery.FAILED)
                                 .toCompletableFuture())
                         .orElseGet(() -> CompletableFuture.completedFuture(Delivery.DEFERRED));
-                sends.put(event.id(), result);
+                sends.put(message.id(), result);
             }
             try {
                 CompletableFuture.allOf(sends.values().toArray(CompletableFuture[]::new))

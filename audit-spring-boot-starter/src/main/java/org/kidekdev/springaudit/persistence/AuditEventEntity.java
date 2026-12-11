@@ -25,14 +25,8 @@ public class AuditEventEntity implements Persistable<UUID> {
     @Id
     private UUID id;
 
-    @Column(name = "occurred_at", nullable = false, updatable = false)
-    private Instant occurredAt;
-
-    @Column(nullable = false, length = 120, updatable = false)
-    private String type;
-
-    @Column(nullable = false, length = 65536, updatable = false)
-    private byte[] payload;
+    @Column(nullable = false, updatable = false, columnDefinition = "text")
+    private String body;
 
     @Column(name = "queued_at", nullable = false, updatable = false)
     private Instant queuedAt;
@@ -51,11 +45,9 @@ public class AuditEventEntity implements Persistable<UUID> {
     @Getter(AccessLevel.NONE)
     private boolean persisted;
 
-    public AuditEventEntity(UUID id, Instant occurredAt, String type, byte[] payload, Instant queuedAt) {
+    public AuditEventEntity(UUID id, String body, Instant queuedAt) {
         this.id = id;
-        this.occurredAt = occurredAt;
-        this.type = type;
-        this.payload = payload;
+        this.body = body;
         this.queuedAt = queuedAt;
         this.eligibleAt = queuedAt;
     }

@@ -22,7 +22,7 @@ final class ControlledPublisher implements AuditPublisher {
     }
 
     @Override
-    public Optional<CompletionStage<Void>> send(AuditRecord event, Lane lane) {
+    public Optional<CompletionStage<Void>> send(SerializedAuditMessage message, Lane lane) {
         beforeSend.run();
         sends.incrementAndGet();
         sent.countDown();

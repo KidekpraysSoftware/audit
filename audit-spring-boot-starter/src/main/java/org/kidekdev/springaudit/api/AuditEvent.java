@@ -1,6 +1,7 @@
 package org.kidekdev.springaudit.api;
 
 import lombok.Getter;
+
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Objects;
@@ -17,25 +18,20 @@ public abstract class AuditEvent {
     private final Instant occurredAt;
     @Getter
     private final String type;
-    private final byte[] payload;
 
-    protected AuditEvent(UUID id, Instant occurredAt, String type, byte[] payload) {
+    protected AuditEvent(UUID id, Instant occurredAt, String type) {
         this.id = Objects.requireNonNull(id);
         this.occurredAt = Objects.requireNonNull(occurredAt).truncatedTo(ChronoUnit.MICROS);
         this.type = Objects.requireNonNull(type);
-        Objects.requireNonNull(payload);
-        if (!TYPE.matcher(type).matches() || payload.length > 64 * 1024
+        if (!TYPE.matcher(type).matches()
                 || this.occurredAt.isBefore(EARLIEST) || !this.occurredAt.isBefore(LATEST_EXCLUSIVE)) {
-            throw new IllegalArgumentException("Invalid audit type, timestamp or payload size");
+            throw new IllegalArgumentException("Invalid audit type or timestamp");
         }
-        this.payload = payload.clone();
     }
 
     public final UUID id() {
         return id;
     }
 
-    public final byte[] payload() {
-        return payload.clone();
-    }
+    public abstract AuditMessage toMessage(String serviceName);
 }

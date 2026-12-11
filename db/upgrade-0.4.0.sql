@@ -1,0 +1,11 @@
+BEGIN;
+
+ALTER TABLE audit_event ADD COLUMN IF NOT EXISTS body text;
+
+ALTER TABLE audit_event
+    ALTER COLUMN body SET NOT NULL,
+    ALTER COLUMN occurred_at DROP NOT NULL,
+    ALTER COLUMN type DROP NOT NULL,
+    ALTER COLUMN payload DROP NOT NULL;
+
+COMMIT;

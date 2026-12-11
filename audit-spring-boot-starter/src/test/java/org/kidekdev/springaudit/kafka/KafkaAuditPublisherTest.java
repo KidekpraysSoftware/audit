@@ -8,15 +8,16 @@ import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.kidekdev.springaudit.config.AuditProperties;
-import org.kidekdev.springaudit.delivery.AuditRecord;
+import org.kidekdev.springaudit.delivery.SerializedAuditMessage;
 
 import java.time.Duration;
-import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.kidekdev.springaudit.delivery.Lane.LIVE;
 
@@ -24,7 +25,8 @@ class KafkaAuditPublisherTest {
     private final MockProducer<String, byte[]> main = producer();
     private final MockProducer<String, byte[]> reserve = producer();
     private final AuditProperties settings = new AuditProperties();
-    private final AuditRecord record = new AuditRecord(UUID.randomUUID(), Instant.now(), "consent.created.v1", new byte[]{1, 2});
+    private final SerializedAuditMessage message =
+            new SerializedAuditMessage(UUID.randomUUID(), "{\"serviceName\":\"согласия\"}");
 
     @BeforeEach
     void configureClusters() {
@@ -36,13 +38,16 @@ class KafkaAuditPublisherTest {
     void keepsUuidAndWaitsForReserveAcknowledgementAfterMainFails() throws Exception {
         var publisher = publisher();
         try {
-            var result = publisher.send(record, LIVE).orElseThrow().toCompletableFuture();
+            var result = publisher.send(message, LIVE).orElseThrow().toCompletableFuture();
             await(() -> main.history().size() == 1);
             assertTrue(reserve.history().isEmpty());
             assertTrue(main.errorNext(new TimeoutException("Main ACK timed out")));
             await(() -> reserve.history().size() == 1);
-            assertEquals(record.id().toString(), main.history().getFirst().key());
-            assertEquals(record.id().toString(), reserve.history().getFirst().key());
+            for (var record : List.of(main.history().getFirst(), reserve.history().getFirst())) {
+                assertEquals(message.id().toString(), record.key());
+                assertArrayEquals(message.json().getBytes(UTF_8), record.value());
+                assertEquals(0, record.headers().toArray().length);
+            }
             assertFalse(result.isDone());
             assertTrue(reserve.completeNext());
             result.get(5, TimeUnit.SECONDS);
@@ -55,7 +60,7 @@ class KafkaAuditPublisherTest {
     void reportsFailureOnlyAfterBothKafkaAttemptsFail() throws Exception {
         var publisher = publisher();
         try {
-            var result = publisher.send(record, LIVE).orElseThrow().toCompletableFuture();
+            var result = publisher.send(message, LIVE).orElseThrow().toCompletableFuture();
             await(() -> main.history().size() == 1);
             assertTrue(main.errorNext(new TimeoutException("Main down")));
             await(() -> reserve.history().size() == 1);

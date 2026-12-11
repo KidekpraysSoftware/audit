@@ -4,7 +4,7 @@
 
 | Модуль и пакет | Назначение |
 | --- | --- |
-| `audit-spring-boot-starter` · `api` | `AuditService`, базовый класс события и счётчики |
+| `audit-spring-boot-starter` · `api` | `AuditService`, `AuditEvent`, `AuditMessage` и счётчики |
 | `config` | Автоконфигурация и настройки Spring Boot |
 | `ingress` | Ограниченный буфер Spring Integration |
 | `delivery` | Обработка, пакетная резервная запись и вычитка |
@@ -17,7 +17,7 @@
 ```powershell
 docker compose up -d --wait postgres kafka-main kafka-reserve
 mvn package
-java -jar audit-demo/target/audit-demo-0.3.0-SNAPSHOT.jar
+java -jar audit-demo/target/audit-demo-0.4.0-SNAPSHOT.jar
 ```
 
 ```powershell
@@ -38,7 +38,7 @@ docker compose port --index 1 audit 18080
 
 ## Подключение к микросервису
 
-Установите артефакт в локальный Maven-репозиторий командой `mvn install`. Подключите зависимость `org.kidekdev:audit-spring-boot-starter:0.3.0-SNAPSHOT` и драйвер PostgreSQL. Стартер использует `DataSource` приложения и создаёт отдельную единицу персистентности JPA для `AuditEventEntity`. Если в приложении несколько источников данных, Spring использует `@Primary`.
+Установите артефакт в локальный Maven-репозиторий командой `mvn install`. Подключите зависимость `org.kidekdev:audit-spring-boot-starter:0.4.0-SNAPSHOT` и драйвер PostgreSQL. Стартер использует `DataSource` приложения и создаёт отдельную единицу персистентности JPA для `AuditEventEntity`. Если в приложении несколько источников данных, Spring использует `@Primary`.
 
 ```yaml
 audit:
@@ -50,13 +50,19 @@ audit:
   schema-action: validate
 ```
 
-Внедрите `org.kidekdev.springaudit.api.AuditService` и передайте неизменяемое событие, унаследованное от `AuditEvent`.
+Внедрите `org.kidekdev.springaudit.api.AuditService` и передайте неизменяемое событие, унаследованное от `AuditEvent`. В `toMessage(serviceName)` верните реализацию `AuditMessage` с UUID исходного события и полями аудита. Имя сервиса берётся из `spring.application.name`, по умолчанию используется `application`.
 
 ```java
 CompletionStage<Void> receipt = auditService.audit(event);
 ```
 
 Вызов помещает событие в память и возвращает подтверждение, которое завершается асинхронно. При переполнении буфера или закрытом приёме stage завершается исключением. Не ждите `receipt` на рабочем потоке микросервиса, если ответ не зависит от подтверждения аудита. При неизвестном результате повторите исходное событие с прежним UUID.
+
+`AuditMessage` сериализуется один раз в JSON. В демо событие согласия содержит поля `id`, `serviceName`, `occurredAt`, `type` и `consentId` на верхнем уровне. UUID используется как ключ Kafka. JSON отправляется как значение Kafka без заголовков и сохраняется в `audit_event.body` при резервной записи.
+
+## Обновление с версии 0.3
+
+Приостановите приём событий, дождитесь вычитки резервной очереди старой версией и остановите её экземпляры. Затем примените миграцию в схеме из `audit.database-schema` и запустите новую версию. Если в очереди остались старые записи, миграция завершится ошибкой и PostgreSQL откатит изменения схемы. [Миграция 0.4.0](db/upgrade-0.4.0.sql)
 
 ## Доставка и настройки
 

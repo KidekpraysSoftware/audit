@@ -6,8 +6,8 @@ import org.apache.kafka.clients.producer.Producer;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.errors.RecordTooLargeException;
 import org.apache.kafka.common.errors.SerializationException;
-import org.kidekdev.springaudit.delivery.AuditRecord;
 import org.kidekdev.springaudit.delivery.Lane;
+import org.kidekdev.springaudit.delivery.SerializedAuditMessage;
 
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
@@ -43,7 +43,7 @@ final class Cluster {
         calls = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("audit-kafka-" + name + "-", 0).factory());
     }
 
-    Attempt send(AuditRecord event, Lane lane, CompletableFuture<Void> result) {
+    Attempt send(SerializedAuditMessage message, Lane lane, CompletableFuture<Void> result) {
         Semaphore slots = slots(lane);
         if (!slots.tryAcquire()) {
             return breaker.getState() == CircuitBreaker.State.CLOSED ? Attempt.SATURATED : Attempt.UNAVAILABLE;
@@ -57,9 +57,7 @@ final class Cluster {
         try {
             calls.execute(() -> {
                 try {
-                    ProducerRecord<String, byte[]> record = new ProducerRecord<>(topic, event.id().toString(), event.payload());
-                    record.headers().add("audit-event-type", event.type().getBytes(UTF_8));
-                    record.headers().add("audit-occurred-at", event.occurredAt().toString().getBytes(UTF_8));
+                    var record = new ProducerRecord<>(topic, message.id().toString(), message.json().getBytes(UTF_8));
                     producer.send(record, (metadata, error) -> complete(result, error, slots, start, completed));
                 } catch (RuntimeException error) {
                     complete(result, error, slots, start, completed);

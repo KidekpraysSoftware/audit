@@ -1,5 +1,7 @@
 package org.kidekdev.springaudit.delivery;
 
+import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.junit.jupiter.api.Test;
 import org.kidekdev.springaudit.api.AuditEvent;
 import org.kidekdev.springaudit.api.AuditService;
@@ -76,10 +78,11 @@ class AuditDeliveryTest {
     private static AnnotationConfigApplicationContext context(AuditRepository db, AuditPublisher publisher) {
         var config = new AuditProperties();
         config.setShutdownTimeout(Duration.ofSeconds(2));
+        var writer = JsonMapper.builder().addModule(new JavaTimeModule()).build().writer();
         var context = new AnnotationConfigApplicationContext();
         context.register(IntegrationSupport.class);
         context.registerBean("auditService", AuditDelivery.class,
-                () -> new AuditDelivery(config, db, publisher, new QueueChannel(config.getCapacity())),
+                () -> new AuditDelivery(config, db, publisher, new QueueChannel(config.getCapacity()), writer, "test"),
                 definition -> ((org.springframework.beans.factory.support.AbstractBeanDefinition) definition).setDestroyMethodName(""));
         context.registerBean("auditIngressConsumer", PollingConsumer.class,
                 () -> context.getBean(AuditDelivery.class).ingressConsumer());

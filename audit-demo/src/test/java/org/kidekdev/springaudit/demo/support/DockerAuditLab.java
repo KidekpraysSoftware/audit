@@ -4,7 +4,6 @@ import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.TopicPartition;
-import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 
 import java.nio.file.Path;
@@ -65,22 +64,23 @@ public final class DockerAuditLab {
         assertEquals(0, process.exitValue(), "Docker Compose failed: " + command);
     }
 
-    public static Map<UUID, Integer> scan(String endpoint, String topic) {
+    public static Map<UUID, String> scan(String endpoint, String topic) {
         try (var consumer = new KafkaConsumer<>(Map.of("bootstrap.servers", endpoint, "enable.auto.commit", false,
                 "default.api.timeout.ms", 8_000, "request.timeout.ms", 3_000),
-                new StringDeserializer(), new ByteArrayDeserializer())) {
+                new StringDeserializer(), new StringDeserializer())) {
             var partitions = consumer.partitionsFor(topic).stream()
                     .map(p -> new TopicPartition(p.topic(), p.partition())).toList();
             consumer.assign(partitions);
             var beginning = consumer.beginningOffsets(partitions);
             beginning.forEach(consumer::seek);
             var ends = consumer.endOffsets(partitions);
-            var seen = new HashMap<UUID, Integer>();
+            var seen = new HashMap<UUID, String>();
             long deadline = System.nanoTime() + Duration.ofSeconds(18).toNanos();
             while (partitions.stream().anyMatch(p -> consumer.position(p) < ends.get(p))) {
                 assertTrue(System.nanoTime() < deadline, "Kafka read did not reach the captured end offsets");
                 for (var event : consumer.poll(Duration.ofMillis(200))) {
-                    seen.merge(UUID.fromString(event.key()), 1, Integer::sum);
+                    assertEquals(0, event.headers().toArray().length);
+                    assertNull(seen.put(UUID.fromString(event.key()), event.value()), "Duplicate Kafka UUID " + event.key());
                 }
             }
             return seen;

@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.UUID;
 
 public interface AuditRepository {
-    void saveBatch(List<AuditRecord> events);
+    void saveBatch(List<SerializedAuditMessage> messages);
 
     Claim claim(int limit, Duration lease);
 

@@ -1,5 +1,6 @@
 package org.kidekdev.springaudit.demo.delivery;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.kidekdev.springaudit.api.AuditService;
 import org.kidekdev.springaudit.demo.AuditDemoApplication;
@@ -12,9 +13,6 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
@@ -24,59 +22,81 @@ import static org.kidekdev.springaudit.demo.support.DockerAuditLab.MAIN;
 import static org.kidekdev.springaudit.demo.support.DockerAuditLab.RESERVE;
 
 class AuditFailoverIT {
+    private static final UUID CONSENT_ID = UUID.randomUUID();
+
     @Test
-    void deliversToReserveAndRecoversPostgresBacklogWithTheSameUuids() throws Exception {
+    void deliversAndRecoversTheSameAuditJsonWithoutHeaders() throws Exception {
         String topic = DockerAuditLab.topic();
         try (var schema = new TestSchema();
              var app = new SpringApplicationBuilder(AuditDemoApplication.class).web(WebApplicationType.NONE).run(
                      "--audit.database-schema=" + schema.name(), "--audit.schema-action=validate",
                      "--audit.topic=" + topic, "--audit.kafka-delivery-timeout=2s")) {
             AuditService audit = app.getBean(AuditService.class);
-            UUID main = submit(audit);
-            assertEquals(Map.of(main, 1), DockerAuditLab.scan(MAIN, topic));
+            ObjectMapper json = app.getBean(ObjectMapper.class);
+            var main = submit(audit);
+            var direct = DockerAuditLab.scan(MAIN, topic);
+            assertEquals(1, direct.size());
+            assertBody(json, main, direct.get(main.id()));
 
             try {
                 DockerAuditLab.stop("kafka-main");
-                UUID reserve = submit(audit);
-                assertEquals(Map.of(reserve, 1), DockerAuditLab.scan(RESERVE, topic));
+                var reserve = submit(audit);
+                var fallback = DockerAuditLab.scan(RESERVE, topic);
+                assertEquals(1, fallback.size());
+                assertBody(json, reserve, fallback.get(reserve.id()));
                 assertEquals(0, audit.stats().databaseAccepted());
 
                 DockerAuditLab.stop("kafka-reserve");
-                var backlog = new HashSet<UUID>();
+                var backlog = new HashMap<UUID, CreateConsentEvent>();
                 var receipts = IntStream.range(0, 8).mapToObj(index -> {
                     var event = event();
-                    backlog.add(event.id());
+                    backlog.put(event.id(), event);
                     return audit.audit(event).toCompletableFuture();
                 }).toList();
                 for (var receipt : receipts) {
                     receipt.get(20, TimeUnit.SECONDS);
                 }
-                assertEquals(8, schema.count());
+                var stored = schema.bodies();
+                assertEquals(backlog.keySet(), stored.keySet());
+                for (var entry : backlog.entrySet()) {
+                    assertBody(json, entry.getValue(), stored.get(entry.getKey()));
+                }
                 assertEquals(8, audit.stats().databaseAccepted());
 
                 DockerAuditLab.start("kafka-main", "kafka-reserve");
                 DockerAuditLab.eventually(() -> schema.count() == 0, Duration.ofSeconds(30));
                 DockerAuditLab.eventually(() -> audit.stats().recovered() == 8, Duration.ofSeconds(5));
                 var delivered = new HashMap<>(DockerAuditLab.scan(MAIN, topic));
-                DockerAuditLab.scan(RESERVE, topic).forEach((id, visits) -> delivered.merge(id, visits, Integer::sum));
-                backlog.addAll(Set.of(main, reserve));
-                assertEquals(backlog, delivered.keySet());
-                assertTrue(delivered.values().stream().allMatch(visits -> visits == 1), "Duplicate audit UUIDs");
-                System.out.printf("Kafka failover verified: %d UUIDs, %d recovered, %d duplicates%n",
-                        delivered.size(), audit.stats().recovered(), delivered.values().stream().mapToInt(Integer::intValue).sum() - delivered.size());
+                DockerAuditLab.scan(RESERVE, topic).forEach((id, body) ->
+                        assertNull(delivered.put(id, body), "Duplicate audit UUID " + id));
+                var expected = new HashMap<>(stored);
+                expected.putAll(direct);
+                expected.putAll(fallback);
+                assertEquals(expected, delivered);
             } finally {
                 DockerAuditLab.start("kafka-main", "kafka-reserve");
             }
         }
     }
 
-    private static UUID submit(AuditService audit) throws Exception {
+    private static CreateConsentEvent submit(AuditService audit) throws Exception {
         var event = event();
         audit.audit(event).toCompletableFuture().get(20, TimeUnit.SECONDS);
-        return event.id();
+        return event;
+    }
+
+    private static void assertBody(ObjectMapper json, CreateConsentEvent event, String body) throws Exception {
+        assertNotNull(body);
+        var message = json.readTree(body);
+        assertEquals(5, message.size());
+        assertEquals(event.id().toString(), message.path("id").asText());
+        assertEquals("audit-demo", message.path("serviceName").asText());
+        assertEquals(event.getOccurredAt().toString(), message.path("occurredAt").asText());
+        assertEquals(event.getType(), message.path("type").asText());
+        assertEquals(CONSENT_ID.toString(), message.path("consentId").asText());
     }
 
     private static CreateConsentEvent event() {
-        return new CreateConsentEvent(UUID.randomUUID(), Instant.now(), UUID.randomUUID());
+        return new CreateConsentEvent(UUID.randomUUID(), Instant.now(), CONSENT_ID);
     }
 }

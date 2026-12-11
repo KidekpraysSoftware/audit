@@ -5,7 +5,7 @@ import java.util.Optional;
 import java.util.concurrent.CompletionStage;
 
 public interface AuditPublisher {
-    Optional<CompletionStage<Void>> send(AuditRecord event, Lane lane);
+    Optional<CompletionStage<Void>> send(SerializedAuditMessage message, Lane lane);
 
     int remaining(Lane lane);
 
