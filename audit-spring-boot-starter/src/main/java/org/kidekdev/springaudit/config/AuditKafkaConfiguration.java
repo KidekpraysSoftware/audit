@@ -1,0 +1,89 @@
+package org.kidekdev.springaudit.config;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.common.config.ConfigDef;
+import org.apache.kafka.common.serialization.StringSerializer;
+import org.kidekdev.springaudit.kafka.KafkaAuditPublisher;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
+import org.springframework.boot.ssl.SslBundles;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.kafka.core.DefaultKafkaProducerFactory;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.support.serializer.JsonSerializer;
+import org.springframework.util.StringUtils;
+
+import java.util.List;
+import java.util.Map;
+
+@Import(KafkaAuditPublisher.class)
+public class AuditKafkaConfiguration {
+    @Bean(defaultCandidate = false)
+    DefaultKafkaProducerFactory<String, JsonNode> mainKafkaProducerFactory(
+            AuditProperties audit, ObjectProvider<SslBundles> sslBundles) {
+        return producerFactory("main", audit.getMainKafka(), sslBundles.getIfAvailable());
+    }
+
+    @Bean(defaultCandidate = false)
+    DefaultKafkaProducerFactory<String, JsonNode> reserveKafkaProducerFactory(
+            AuditProperties audit, ObjectProvider<SslBundles> sslBundles) {
+        return producerFactory("reserve", audit.getReserveKafka(), sslBundles.getIfAvailable());
+    }
+
+    @Bean(defaultCandidate = false)
+    KafkaTemplate<String, JsonNode> mainKafkaTemplate(AuditProperties audit,
+            @Qualifier("mainKafkaProducerFactory") DefaultKafkaProducerFactory<String, JsonNode> factory) {
+        return kafkaTemplate(audit.getMainKafka(), factory);
+    }
+
+    @Bean(defaultCandidate = false)
+    KafkaTemplate<String, JsonNode> reserveKafkaTemplate(AuditProperties audit,
+            @Qualifier("reserveKafkaProducerFactory") DefaultKafkaProducerFactory<String, JsonNode> factory) {
+        return kafkaTemplate(audit.getReserveKafka(), factory);
+    }
+
+    private static DefaultKafkaProducerFactory<String, JsonNode> producerFactory(
+            String name, KafkaProperties kafka, SslBundles sslBundles) {
+        var settings = kafka.buildProducerProperties(sslBundles);
+        var servers = (List<?>) ConfigDef.parseType(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG,
+                settings.get(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG), ConfigDef.Type.LIST);
+        if (servers == null || servers.isEmpty() || !StringUtils.hasText(kafka.getTemplate().getDefaultTopic())) {
+            throw new IllegalArgumentException("Set bootstrap-servers and template.default-topic for audit." + name + "-kafka");
+        }
+
+        long maxBlock = millis(settings, ProducerConfig.MAX_BLOCK_MS_CONFIG, 1_000);
+        long deliveryTimeout = millis(settings, ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, 8_000);
+        long linger = millis(settings, ProducerConfig.LINGER_MS_CONFIG, 5);
+        if (maxBlock < 1 || maxBlock > 60_000 || deliveryTimeout < 1_000 || deliveryTimeout > 120_000) {
+            throw new IllegalArgumentException("Invalid producer timeouts for audit." + name + "-kafka");
+        }
+
+        settings.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
+        settings.put(ProducerConfig.ACKS_CONFIG, "all");
+        settings.putIfAbsent(ProducerConfig.MAX_IN_FLIGHT_REQUESTS_PER_CONNECTION, 5);
+        settings.putIfAbsent(ProducerConfig.RETRIES_CONFIG, Integer.MAX_VALUE);
+        settings.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, maxBlock);
+        settings.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, (int) deliveryTimeout);
+        settings.put(ProducerConfig.LINGER_MS_CONFIG, linger);
+        settings.putIfAbsent(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, (int) Math.clamp(deliveryTimeout - linger, 1, 3_000));
+        settings.putIfAbsent(ProducerConfig.BUFFER_MEMORY_CONFIG, 16L * 1024 * 1024);
+        return new DefaultKafkaProducerFactory<>(
+                settings, new StringSerializer(), new JsonSerializer<JsonNode>().noTypeInfo(), false);
+    }
+
+    private static long millis(Map<String, Object> settings, String key, long defaultValue) {
+        return (long) ConfigDef.parseType(key, settings.getOrDefault(key, defaultValue), ConfigDef.Type.LONG);
+    }
+
+    private static KafkaTemplate<String, JsonNode> kafkaTemplate(
+            KafkaProperties kafka, DefaultKafkaProducerFactory<String, JsonNode> factory) {
+        var template = new KafkaTemplate<>(factory);
+        template.setDefaultTopic(kafka.getTemplate().getDefaultTopic());
+        template.setProducerListener(null);
+        factory.createProducer().close();
+        return template;
+    }
+}

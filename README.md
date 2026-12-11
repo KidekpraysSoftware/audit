@@ -17,7 +17,7 @@
 ```powershell
 docker compose up -d --wait postgres kafka-main kafka-reserve
 mvn package
-java -jar audit-demo/target/audit-demo-0.6.0-SNAPSHOT.jar
+java -jar audit-demo/target/audit-demo-0.7.0-SNAPSHOT.jar
 ```
 
 ```powershell
@@ -38,7 +38,7 @@ docker compose port --index 1 audit 18080
 
 ## Подключение к микросервису
 
-Установите артефакт в локальный Maven-репозиторий командой `mvn install`. Подключите зависимость `org.kidekdev:audit-spring-boot-starter:0.6.0-SNAPSHOT` и драйвер PostgreSQL. Стартер использует `DataSource` приложения и создаёт отдельную единицу персистентности JPA для `AuditEventEntity`. Если в приложении несколько источников данных, Spring использует `@Primary`.
+Установите артефакт в локальный Maven-репозиторий командой `mvn install`. Подключите зависимость `org.kidekdev:audit-spring-boot-starter:0.7.0-SNAPSHOT` и драйвер PostgreSQL. Стартер использует `DataSource` приложения и создаёт отдельную единицу персистентности JPA для `AuditEventEntity`. Если в приложении несколько источников данных, Spring использует `@Primary`.
 
 ```yaml
 audit:
@@ -65,7 +65,7 @@ CompletionStage<Void> receipt = auditService.audit(event);
 
 Вызов помещает событие в память и возвращает подтверждение, которое завершается асинхронно. При переполнении буфера или закрытом приёме stage завершается исключением. Не ждите `receipt` на рабочем потоке микросервиса, если ответ не зависит от подтверждения аудита. При неизвестном результате повторите исходное событие с прежним UUID.
 
-`AuditMessage` преобразуется в `JsonNode` и передаётся в `KafkaTemplate<String, JsonNode>` с UUID в качестве ключа и без заголовков. В демо `consentId` находится в `params`. При резервной записи JSON сохраняется как строка `audit_event.body`, а при вычитке снова преобразуется в `JsonNode`.
+`AuditMessage` преобразуется в `JsonNode` и передаётся в `KafkaTemplate<String, JsonNode>` с UUID в качестве ключа и без заголовков. Для Main и Reserve стартер регистрирует отдельные бины `mainKafkaTemplate` и `reserveKafkaTemplate`. В демо `consentId` находится в `params`. При резервной записи JSON сохраняется как строка `audit_event.body`, а при вычитке снова преобразуется в `JsonNode`.
 
 ## Обновление с версии 0.3
 

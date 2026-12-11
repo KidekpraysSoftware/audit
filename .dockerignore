@@ -1,5 +1,5 @@
 **
 !audit-demo/
 !audit-demo/target/
-!audit-demo/target/audit-demo-0.6.0-SNAPSHOT.jar
+!audit-demo/target/audit-demo-0.7.0-SNAPSHOT.jar
 !Dockerfile

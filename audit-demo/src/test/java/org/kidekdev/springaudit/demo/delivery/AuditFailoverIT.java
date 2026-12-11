@@ -1,6 +1,7 @@
 package org.kidekdev.springaudit.demo.delivery;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.kafka.clients.producer.ProducerConfig;
 import org.junit.jupiter.api.Test;
 import org.kidekdev.springaudit.api.AuditService;
 import org.kidekdev.springaudit.delivery.AuditRepository;
@@ -10,10 +11,12 @@ import org.kidekdev.springaudit.demo.support.DockerAuditLab;
 import org.kidekdev.springaudit.demo.support.TestSchema;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.kafka.core.KafkaTemplate;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -34,8 +37,20 @@ class AuditFailoverIT {
                      "--audit.database-schema=" + schema.name(), "--audit.schema-action=validate",
                      "--audit.main-kafka.template.default-topic=" + topic,
                      "--audit.reserve-kafka.template.default-topic=" + topic,
+                     "--audit.main-kafka.producer.compression-type=gzip",
                      "--audit.main-kafka.producer.properties[delivery.timeout.ms]=2000",
                      "--audit.reserve-kafka.producer.properties[delivery.timeout.ms]=2000")) {
+            var mainTemplate = app.getBean("mainKafkaTemplate", KafkaTemplate.class);
+            var reserveTemplate = app.getBean("reserveKafkaTemplate", KafkaTemplate.class);
+            assertNotSame(mainTemplate.getProducerFactory(), reserveTemplate.getProducerFactory());
+            assertSame(app.getBean("kafkaTemplate"), app.getBean(KafkaTemplate.class));
+            for (var template : List.of(mainTemplate, reserveTemplate)) {
+                assertEquals(topic, template.getDefaultTopic());
+                assertEquals(2_000, template.getProducerFactory().getConfigurationProperties()
+                        .get(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG));
+            }
+            assertEquals("gzip", mainTemplate.getProducerFactory().getConfigurationProperties()
+                    .get(ProducerConfig.COMPRESSION_TYPE_CONFIG));
             AuditService audit = app.getBean(AuditService.class);
             ObjectMapper json = app.getBean(ObjectMapper.class);
             var main = submit(audit);
