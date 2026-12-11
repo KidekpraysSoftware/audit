@@ -17,7 +17,7 @@
 ```powershell
 docker compose up -d --wait postgres kafka-main kafka-reserve
 mvn package
-java -jar audit-demo/target/audit-demo-0.10.0-SNAPSHOT.jar
+java -jar audit-demo/target/audit-demo-0.11.0-SNAPSHOT.jar
 ```
 
 ```powershell
@@ -38,7 +38,7 @@ docker compose port --index 1 audit 18080
 
 ## Подключение к микросервису
 
-Установите артефакт в локальный Maven-репозиторий командой `mvn install`. Подключите зависимость `org.kidekdev:audit-spring-boot-starter:0.10.0-SNAPSHOT` и драйвер PostgreSQL. Стартер использует `DataSource` приложения и создаёт отдельную единицу персистентности JPA для `AuditEventEntity`. Если в приложении несколько источников данных, Spring использует `@Primary`.
+Установите артефакт в локальный Maven-репозиторий командой `mvn install`. Подключите зависимость `org.kidekdev:audit-spring-boot-starter:0.11.0-SNAPSHOT` и драйвер PostgreSQL. Стартер использует `DataSource` приложения и создаёт отдельную единицу персистентности JPA для `AuditEventEntity`. Если в приложении несколько источников данных, Spring использует `@Primary`.
 
 ```yaml
 audit:

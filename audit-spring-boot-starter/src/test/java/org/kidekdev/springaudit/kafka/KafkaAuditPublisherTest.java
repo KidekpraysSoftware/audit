@@ -21,6 +21,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
@@ -35,6 +36,10 @@ class KafkaAuditPublisherTest {
     private final CircuitBreaker reserveBreaker = CircuitBreaker.ofDefaults("test-reserve");
     private final ExecutorService mainCalls = Executors.newVirtualThreadPerTaskExecutor();
     private final ExecutorService reserveCalls = Executors.newVirtualThreadPerTaskExecutor();
+    private final Semaphore mainLiveSlots = new Semaphore(1);
+    private final Semaphore mainRecoverySlots = new Semaphore(2);
+    private final Semaphore reserveLiveSlots = new Semaphore(3);
+    private final Semaphore reserveRecoverySlots = new Semaphore(4);
     private final List<TestKafkaProducerFactory> factories = new ArrayList<>();
     private final UUID id = UUID.randomUUID();
     private final JsonNode payload = JsonNodeFactory.instance.objectNode().put("serviceName", "согласия");
@@ -50,9 +55,13 @@ class KafkaAuditPublisherTest {
         try {
             var result = publisher.send(id, payload, LIVE).orElseThrow().toCompletableFuture();
             await(() -> main.history().size() == 1);
+            assertEquals(0, mainLiveSlots.availablePermits());
+            assertEquals(1, publisher.inFlight());
             assertTrue(reserve.history().isEmpty());
             assertTrue(main.errorNext(new TimeoutException("Main ACK timed out")));
             await(() -> reserve.history().size() == 1);
+            assertEquals(1, mainLiveSlots.availablePermits());
+            assertEquals(2, reserveLiveSlots.availablePermits());
             assertEquals("main-audit", main.history().getFirst().topic());
             assertEquals("reserve-audit", reserve.history().getFirst().topic());
             for (var record : List.of(main.history().getFirst(), reserve.history().getFirst())) {
@@ -63,6 +72,8 @@ class KafkaAuditPublisherTest {
             assertFalse(result.isDone());
             assertTrue(reserve.completeNext());
             result.get(5, TimeUnit.SECONDS);
+            assertEquals(3, reserveLiveSlots.availablePermits());
+            assertEquals(0, publisher.inFlight());
         } finally {
             publisher.close(Duration.ZERO);
         }
@@ -115,7 +126,8 @@ class KafkaAuditPublisherTest {
     void usesBothTemplatesForTheRecoveryTimeout() {
         var publisher = new KafkaAuditPublisher(
                 template(main, "main-audit", 700, 2_000),
-                template(reserve, "reserve-audit", 900, 3_000), mainBreaker, reserveBreaker, mainCalls, reserveCalls);
+                template(reserve, "reserve-audit", 900, 3_000), mainBreaker, reserveBreaker, mainCalls, reserveCalls,
+                mainLiveSlots, mainRecoverySlots, reserveLiveSlots, reserveRecoverySlots);
         try {
             assertEquals(Duration.ofMillis(7_600), publisher.recoveryTimeout());
         } finally {
@@ -128,7 +140,8 @@ class KafkaAuditPublisherTest {
     private KafkaAuditPublisher publisher() {
         return new KafkaAuditPublisher(
                 template(main, "main-audit", 1_000, 8_000),
-                template(reserve, "reserve-audit", 1_000, 8_000), mainBreaker, reserveBreaker, mainCalls, reserveCalls);
+                template(reserve, "reserve-audit", 1_000, 8_000), mainBreaker, reserveBreaker, mainCalls, reserveCalls,
+                mainLiveSlots, mainRecoverySlots, reserveLiveSlots, reserveRecoverySlots);
     }
 
     private KafkaTemplate<String, JsonNode> template(MockProducer<String, JsonNode> producer, String topic,

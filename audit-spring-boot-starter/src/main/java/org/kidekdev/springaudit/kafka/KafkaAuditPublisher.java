@@ -22,18 +22,16 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static java.util.concurrent.TimeUnit.NANOSECONDS;
 
 public final class KafkaAuditPublisher implements AuditPublisher {
-    private static final int LIVE_LIMIT = 32;
-    private static final int RECOVERY_LIMIT = 16;
-
     private final Duration recoveryTimeout;
     private final KafkaTemplate<String, JsonNode> mainKafkaTemplate;
     private final KafkaTemplate<String, JsonNode> reserveKafkaTemplate;
     private final CircuitBreaker mainBreaker;
     private final CircuitBreaker reserveBreaker;
-    private final Semaphore mainLiveSlots = new Semaphore(LIVE_LIMIT);
-    private final Semaphore mainRecoverySlots = new Semaphore(RECOVERY_LIMIT);
-    private final Semaphore reserveLiveSlots = new Semaphore(LIVE_LIMIT);
-    private final Semaphore reserveRecoverySlots = new Semaphore(RECOVERY_LIMIT);
+    private final Semaphore mainLiveSlots;
+    private final Semaphore mainRecoverySlots;
+    private final Semaphore reserveLiveSlots;
+    private final Semaphore reserveRecoverySlots;
+    private final int totalPermits;
     private final ExecutorService mainCalls;
     private final ExecutorService reserveCalls;
     private volatile boolean closing;
@@ -43,13 +41,22 @@ public final class KafkaAuditPublisher implements AuditPublisher {
                                @Qualifier("mainCircuitBreaker") CircuitBreaker mainBreaker,
                                @Qualifier("reserveCircuitBreaker") CircuitBreaker reserveBreaker,
                                @Qualifier("mainKafkaExecutor") ExecutorService mainCalls,
-                               @Qualifier("reserveKafkaExecutor") ExecutorService reserveCalls) {
+                               @Qualifier("reserveKafkaExecutor") ExecutorService reserveCalls,
+                               @Qualifier("mainLiveSlots") Semaphore mainLiveSlots,
+                               @Qualifier("mainRecoverySlots") Semaphore mainRecoverySlots,
+                               @Qualifier("reserveLiveSlots") Semaphore reserveLiveSlots,
+                               @Qualifier("reserveRecoverySlots") Semaphore reserveRecoverySlots) {
         this.mainKafkaTemplate = mainKafkaTemplate;
         this.reserveKafkaTemplate = reserveKafkaTemplate;
         this.mainBreaker = mainBreaker;
         this.reserveBreaker = reserveBreaker;
         this.mainCalls = mainCalls;
         this.reserveCalls = reserveCalls;
+        this.mainLiveSlots = mainLiveSlots;
+        this.mainRecoverySlots = mainRecoverySlots;
+        this.reserveLiveSlots = reserveLiveSlots;
+        this.reserveRecoverySlots = reserveRecoverySlots;
+        totalPermits = availablePermits();
         recoveryTimeout = Duration.ofMillis(sendBudgetMillis(mainKafkaTemplate) + sendBudgetMillis(reserveKafkaTemplate) + 1_000);
     }
 
@@ -150,9 +157,12 @@ public final class KafkaAuditPublisher implements AuditPublisher {
 
     @Override
     public int inFlight() {
-        return 2 * (LIVE_LIMIT + RECOVERY_LIMIT)
-                - mainLiveSlots.availablePermits() - mainRecoverySlots.availablePermits()
-                - reserveLiveSlots.availablePermits() - reserveRecoverySlots.availablePermits();
+        return totalPermits - availablePermits();
+    }
+
+    private int availablePermits() {
+        return mainLiveSlots.availablePermits() + mainRecoverySlots.availablePermits()
+                + reserveLiveSlots.availablePermits() + reserveRecoverySlots.availablePermits();
     }
 
     @Override

@@ -25,9 +25,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
 
 @Import(KafkaAuditPublisher.class)
 public class AuditKafkaConfiguration {
+    private static final int LIVE_LIMIT = 32;
+    private static final int RECOVERY_LIMIT = 16;
+
     private static final CircuitBreakerConfig BREAKER_CONFIG = CircuitBreakerConfig.custom()
             .slidingWindowSize(10).minimumNumberOfCalls(4).failureRateThreshold(50)
             .waitDurationInOpenState(Duration.ofSeconds(10))
@@ -53,6 +57,26 @@ public class AuditKafkaConfiguration {
     @Bean(defaultCandidate = false, destroyMethod = "shutdownNow")
     ExecutorService reserveKafkaExecutor() {
         return Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("audit-kafka-reserve-", 0).factory());
+    }
+
+    @Bean(defaultCandidate = false)
+    Semaphore mainLiveSlots() {
+        return new Semaphore(LIVE_LIMIT);
+    }
+
+    @Bean(defaultCandidate = false)
+    Semaphore mainRecoverySlots() {
+        return new Semaphore(RECOVERY_LIMIT);
+    }
+
+    @Bean(defaultCandidate = false)
+    Semaphore reserveLiveSlots() {
+        return new Semaphore(LIVE_LIMIT);
+    }
+
+    @Bean(defaultCandidate = false)
+    Semaphore reserveRecoverySlots() {
+        return new Semaphore(RECOVERY_LIMIT);
     }
 
     @Bean(defaultCandidate = false)

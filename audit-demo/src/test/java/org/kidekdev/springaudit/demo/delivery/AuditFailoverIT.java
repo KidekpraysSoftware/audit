@@ -19,8 +19,10 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 
@@ -48,6 +50,12 @@ class AuditFailoverIT {
             var reserveBreaker = app.getBean("reserveCircuitBreaker", CircuitBreaker.class);
             var mainExecutor = app.getBean("mainKafkaExecutor", ExecutorService.class);
             var reserveExecutor = app.getBean("reserveKafkaExecutor", ExecutorService.class);
+            var slots = List.of(app.getBean("mainLiveSlots", Semaphore.class),
+                    app.getBean("mainRecoverySlots", Semaphore.class),
+                    app.getBean("reserveLiveSlots", Semaphore.class),
+                    app.getBean("reserveRecoverySlots", Semaphore.class));
+            assertEquals(4, Set.copyOf(slots).size());
+            assertEquals(List.of(32, 16, 32, 16), slots.stream().map(Semaphore::availablePermits).toList());
             assertNotSame(mainExecutor, reserveExecutor);
             for (var executor : List.of(mainExecutor, reserveExecutor)) {
                 assertTrue(executor.submit(() -> Thread.currentThread().isVirtual()).get(5, TimeUnit.SECONDS));
