@@ -1,7 +1,10 @@
 package org.kidekdev.springaudit.delivery;
 
+import com.fasterxml.jackson.databind.JsonNode;
+
 import java.time.Duration;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
@@ -22,7 +25,7 @@ final class ControlledPublisher implements AuditPublisher {
     }
 
     @Override
-    public Optional<CompletionStage<Void>> send(SerializedAuditMessage message, Lane lane) {
+    public Optional<CompletionStage<Void>> send(UUID id, JsonNode payload, Lane lane) {
         beforeSend.run();
         sends.incrementAndGet();
         sent.countDown();

@@ -1,9 +1,9 @@
 package org.kidekdev.springaudit.persistence;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import org.kidekdev.springaudit.delivery.AuditRepository;
 import org.kidekdev.springaudit.delivery.Claim;
 import org.kidekdev.springaudit.delivery.Delivery;
-import org.kidekdev.springaudit.delivery.SerializedAuditMessage;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Limit;
@@ -15,7 +15,7 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashSet;
-import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -34,15 +34,12 @@ public final class JpaAuditRepository implements AuditRepository {
     }
 
     @Override
-    public void saveBatch(List<SerializedAuditMessage> batch) {
+    public void saveBatch(Map<UUID, JsonNode> batch) {
         if (batch.isEmpty()) {
             return;
         }
         // Acquire uniqueness checks in the same order when two pods retry overlapping batches.
-        var candidates = new TreeMap<UUID, SerializedAuditMessage>();
-        for (SerializedAuditMessage message : batch) {
-            candidates.putIfAbsent(message.id(), message);
-        }
+        var candidates = new TreeMap<>(batch);
         try {
             persistMissing(candidates);
         } catch (DataIntegrityViolationException e) {
@@ -55,16 +52,16 @@ public final class JpaAuditRepository implements AuditRepository {
         }
     }
 
-    private void persistMissing(Map<UUID, SerializedAuditMessage> candidates) {
+    private void persistMissing(Map<UUID, JsonNode> candidates) {
         transactions.executeWithoutResult(status -> {
             var existing = new HashSet<>(events.findExistingIds(candidates.keySet()));
             if (existing.size() == candidates.size()) {
                 return;
             }
             Instant now = events.databaseTime();
-            events.saveAll(candidates.values().stream()
-                    .filter(message -> !existing.contains(message.id()))
-                    .map(message -> mapper.toEntity(message, now))
+            events.saveAll(candidates.entrySet().stream()
+                    .filter(message -> !existing.contains(message.getKey()))
+                    .map(message -> mapper.toEntity(message.getKey(), message.getValue().toString(), now))
                     .toList());
         });
     }
@@ -76,10 +73,12 @@ public final class JpaAuditRepository implements AuditRepository {
             UUID token = UUID.randomUUID();
             var rows = events.findByEligibleAtLessThanEqualOrderByEligibleAtAscIdAsc(now, Limit.of(limit));
             Instant deadline = now.plus(lease);
+            var bodies = new LinkedHashMap<UUID, String>();
             for (AuditEventEntity row : rows) {
                 row.claim(token, deadline);
+                bodies.put(row.getId(), row.getBody());
             }
-            return new Claim(token, rows.stream().map(mapper::toMessage).toList());
+            return new Claim(token, bodies);
         });
     }
 

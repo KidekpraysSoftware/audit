@@ -4,6 +4,7 @@ import org.kidekdev.springaudit.api.AuditEvent;
 import org.kidekdev.springaudit.api.AuditMessage;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 
 final class TestAuditEvent extends AuditEvent {
@@ -13,6 +14,6 @@ final class TestAuditEvent extends AuditEvent {
 
     @Override
     public AuditMessage toMessage(String serviceName) {
-        return new TestAuditMessage(id(), serviceName, getOccurredAt(), getType());
+        return new AuditMessage(id(), serviceName, getOccurredAt(), getType(), Map.of());
     }
 }

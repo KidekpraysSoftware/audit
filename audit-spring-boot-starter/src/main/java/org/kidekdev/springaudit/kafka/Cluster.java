@@ -1,22 +1,23 @@
 package org.kidekdev.springaudit.kafka;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
-import org.apache.kafka.clients.producer.Producer;
-import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.errors.RecordTooLargeException;
 import org.apache.kafka.common.errors.SerializationException;
 import org.kidekdev.springaudit.delivery.Lane;
-import org.kidekdev.springaudit.delivery.SerializedAuditMessage;
+import org.springframework.kafka.KafkaException;
+import org.springframework.kafka.core.DefaultKafkaProducerFactory;
+import org.springframework.kafka.core.KafkaTemplate;
 
 import java.time.Duration;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.concurrent.TimeUnit.NANOSECONDS;
 
 final class Cluster {
@@ -30,20 +31,24 @@ final class Cluster {
             .build();
 
     private final String topic;
-    private final Producer<String, byte[]> producer;
+    private final DefaultKafkaProducerFactory<String, JsonNode> producerFactory;
+    private final KafkaTemplate<String, JsonNode> kafkaTemplate;
     private final CircuitBreaker breaker;
     private final Semaphore live = new Semaphore(LIVE_LIMIT);
     private final Semaphore recovery = new Semaphore(RECOVERY_LIMIT);
     private final ExecutorService calls;
 
-    Cluster(String name, String topic, Producer<String, byte[]> producer) {
+    Cluster(String name, String topic, DefaultKafkaProducerFactory<String, JsonNode> producerFactory) {
         this.topic = topic;
-        this.producer = producer;
+        this.producerFactory = producerFactory;
+        kafkaTemplate = new KafkaTemplate<>(producerFactory);
+        kafkaTemplate.setProducerListener(null);
+        producerFactory.createProducer().close();
         breaker = CircuitBreaker.of(name, BREAKER);
         calls = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("audit-kafka-" + name + "-", 0).factory());
     }
 
-    Attempt send(SerializedAuditMessage message, Lane lane, CompletableFuture<Void> result) {
+    Attempt send(UUID id, JsonNode payload, Lane lane, CompletableFuture<Void> result) {
         Semaphore slots = slots(lane);
         if (!slots.tryAcquire()) {
             return breaker.getState() == CircuitBreaker.State.CLOSED ? Attempt.SATURATED : Attempt.UNAVAILABLE;
@@ -57,8 +62,8 @@ final class Cluster {
         try {
             calls.execute(() -> {
                 try {
-                    var record = new ProducerRecord<>(topic, message.id().toString(), message.json().getBytes(UTF_8));
-                    producer.send(record, (metadata, error) -> complete(result, error, slots, start, completed));
+                    kafkaTemplate.send(topic, id.toString(), payload)
+                            .whenComplete((sent, error) -> complete(result, error, slots, start, completed));
                 } catch (RuntimeException error) {
                     complete(result, error, slots, start, completed);
                 }
@@ -80,9 +85,10 @@ final class Cluster {
             slots.release();
             result.complete(null);
         } else {
-            breaker.onError(elapsed, NANOSECONDS, error);
+            Throwable cause = error instanceof KafkaException && error.getCause() != null ? error.getCause() : error;
+            breaker.onError(elapsed, NANOSECONDS, cause);
             slots.release();
-            result.completeExceptionally(error);
+            result.completeExceptionally(cause);
         }
     }
 
@@ -109,6 +115,20 @@ final class Cluster {
 
     void close(Duration timeout) {
         calls.shutdownNow();
-        producer.close(timeout);
+        long deadline = System.nanoTime() + timeout.toNanos();
+        try {
+            calls.awaitTermination(timeout.toNanos(), NANOSECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            int remainingSeconds = (int) Math.min(Integer.MAX_VALUE, NANOSECONDS.toSeconds(
+                    Math.max(0, deadline - System.nanoTime())));
+            producerFactory.setPhysicalCloseTimeout(remainingSeconds);
+            try {
+                kafkaTemplate.destroy();
+            } finally {
+                producerFactory.destroy();
+            }
+        }
     }
 }

@@ -1,7 +1,8 @@
 package org.kidekdev.springaudit.delivery;
 
+import com.fasterxml.jackson.databind.JsonNode;
+
 import java.time.Duration;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -20,9 +21,9 @@ final class MemoryRepository implements AuditRepository {
     }
 
     @Override
-    public void saveBatch(List<SerializedAuditMessage> messages) {
+    public void saveBatch(Map<UUID, JsonNode> messages) {
         beforeSave.run();
-        messages.forEach(message -> ids.add(message.id()));
+        ids.addAll(messages.keySet());
     }
 
     @Override

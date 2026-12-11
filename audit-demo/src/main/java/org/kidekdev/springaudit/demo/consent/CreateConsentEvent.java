@@ -4,6 +4,7 @@ import org.kidekdev.springaudit.api.AuditEvent;
 import org.kidekdev.springaudit.api.AuditMessage;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -17,6 +18,6 @@ public final class CreateConsentEvent extends AuditEvent {
 
     @Override
     public AuditMessage toMessage(String serviceName) {
-        return new ConsentAuditMessage(id(), serviceName, getOccurredAt(), getType(), consentId);
+        return new AuditMessage(id(), serviceName, getOccurredAt(), getType(), Map.of("consentId", consentId.toString()));
     }
 }

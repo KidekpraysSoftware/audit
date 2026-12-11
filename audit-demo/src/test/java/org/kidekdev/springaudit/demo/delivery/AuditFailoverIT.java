@@ -3,6 +3,7 @@ package org.kidekdev.springaudit.demo.delivery;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.kidekdev.springaudit.api.AuditService;
+import org.kidekdev.springaudit.delivery.AuditRepository;
 import org.kidekdev.springaudit.demo.AuditDemoApplication;
 import org.kidekdev.springaudit.demo.consent.CreateConsentEvent;
 import org.kidekdev.springaudit.demo.support.DockerAuditLab;
@@ -13,6 +14,7 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
@@ -56,8 +58,14 @@ class AuditFailoverIT {
                 for (var receipt : receipts) {
                     receipt.get(20, TimeUnit.SECONDS);
                 }
+                UUID legacyId = UUID.randomUUID();
+                var legacyBody = json.createObjectNode().put("id", legacyId.toString())
+                        .put("consentId", CONSENT_ID.toString());
+                app.getBean(AuditRepository.class).saveBatch(Map.of(legacyId, legacyBody));
+
                 var stored = schema.bodies();
-                assertEquals(backlog.keySet(), stored.keySet());
+                assertEquals(9, stored.size());
+                assertEquals(legacyBody.toString(), stored.get(legacyId));
                 for (var entry : backlog.entrySet()) {
                     assertBody(json, entry.getValue(), stored.get(entry.getKey()));
                 }
@@ -65,7 +73,7 @@ class AuditFailoverIT {
 
                 DockerAuditLab.start("kafka-main", "kafka-reserve");
                 DockerAuditLab.eventually(() -> schema.count() == 0, Duration.ofSeconds(30));
-                DockerAuditLab.eventually(() -> audit.stats().recovered() == 8, Duration.ofSeconds(5));
+                DockerAuditLab.eventually(() -> audit.stats().recovered() == 9, Duration.ofSeconds(5));
                 var delivered = new HashMap<>(DockerAuditLab.scan(MAIN, topic));
                 DockerAuditLab.scan(RESERVE, topic).forEach((id, body) ->
                         assertNull(delivered.put(id, body), "Duplicate audit UUID " + id));
@@ -93,7 +101,9 @@ class AuditFailoverIT {
         assertEquals("audit-demo", message.path("serviceName").asText());
         assertEquals(event.getOccurredAt().toString(), message.path("occurredAt").asText());
         assertEquals(event.getType(), message.path("type").asText());
-        assertEquals(CONSENT_ID.toString(), message.path("consentId").asText());
+        var params = message.path("params");
+        assertEquals(1, params.size());
+        assertEquals(CONSENT_ID.toString(), params.path("consentId").asText());
     }
 
     private static CreateConsentEvent event() {

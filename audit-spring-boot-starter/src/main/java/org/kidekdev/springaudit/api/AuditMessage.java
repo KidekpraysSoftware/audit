@@ -1,20 +1,31 @@
 package org.kidekdev.springaudit.api;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import lombok.Getter;
 
 import java.time.Instant;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
-public interface AuditMessage {
+@Getter
+public final class AuditMessage {
     @JsonProperty("id")
-    UUID id();
-
+    private final UUID id;
     @JsonProperty("serviceName")
-    String serviceName();
-
+    private final String serviceName;
     @JsonProperty("occurredAt")
-    Instant occurredAt();
-
+    private final Instant occurredAt;
     @JsonProperty("type")
-    String type();
+    private final String type;
+    @JsonProperty("params")
+    private final Map<String, String> params;
+
+    public AuditMessage(UUID id, String serviceName, Instant occurredAt, String type, Map<String, String> params) {
+        this.id = Objects.requireNonNull(id);
+        this.serviceName = Objects.requireNonNull(serviceName);
+        this.occurredAt = Objects.requireNonNull(occurredAt);
+        this.type = Objects.requireNonNull(type);
+        this.params = Map.copyOf(params);
+    }
 }

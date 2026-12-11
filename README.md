@@ -17,7 +17,7 @@
 ```powershell
 docker compose up -d --wait postgres kafka-main kafka-reserve
 mvn package
-java -jar audit-demo/target/audit-demo-0.4.0-SNAPSHOT.jar
+java -jar audit-demo/target/audit-demo-0.5.0-SNAPSHOT.jar
 ```
 
 ```powershell
@@ -38,7 +38,7 @@ docker compose port --index 1 audit 18080
 
 ## Подключение к микросервису
 
-Установите артефакт в локальный Maven-репозиторий командой `mvn install`. Подключите зависимость `org.kidekdev:audit-spring-boot-starter:0.4.0-SNAPSHOT` и драйвер PostgreSQL. Стартер использует `DataSource` приложения и создаёт отдельную единицу персистентности JPA для `AuditEventEntity`. Если в приложении несколько источников данных, Spring использует `@Primary`.
+Установите артефакт в локальный Maven-репозиторий командой `mvn install`. Подключите зависимость `org.kidekdev:audit-spring-boot-starter:0.5.0-SNAPSHOT` и драйвер PostgreSQL. Стартер использует `DataSource` приложения и создаёт отдельную единицу персистентности JPA для `AuditEventEntity`. Если в приложении несколько источников данных, Spring использует `@Primary`.
 
 ```yaml
 audit:
@@ -50,7 +50,7 @@ audit:
   schema-action: validate
 ```
 
-Внедрите `org.kidekdev.springaudit.api.AuditService` и передайте неизменяемое событие, унаследованное от `AuditEvent`. В `toMessage(serviceName)` верните реализацию `AuditMessage` с UUID исходного события и полями аудита. Имя сервиса берётся из `spring.application.name`, по умолчанию используется `application`.
+Внедрите `org.kidekdev.springaudit.api.AuditService` и передайте неизменяемое событие, унаследованное от `AuditEvent`. В `toMessage(serviceName)` создайте `AuditMessage` с UUID исходного события. Специфичные поля события передайте через `params` типа `Map<String, String>`. Имя сервиса берётся из `spring.application.name`, по умолчанию используется `application`.
 
 ```java
 CompletionStage<Void> receipt = auditService.audit(event);
@@ -58,7 +58,7 @@ CompletionStage<Void> receipt = auditService.audit(event);
 
 Вызов помещает событие в память и возвращает подтверждение, которое завершается асинхронно. При переполнении буфера или закрытом приёме stage завершается исключением. Не ждите `receipt` на рабочем потоке микросервиса, если ответ не зависит от подтверждения аудита. При неизвестном результате повторите исходное событие с прежним UUID.
 
-`AuditMessage` сериализуется один раз в JSON. В демо событие согласия содержит поля `id`, `serviceName`, `occurredAt`, `type` и `consentId` на верхнем уровне. UUID используется как ключ Kafka. JSON отправляется как значение Kafka без заголовков и сохраняется в `audit_event.body` при резервной записи.
+`AuditMessage` преобразуется в `JsonNode` и передаётся в `KafkaTemplate<String, JsonNode>` с UUID в качестве ключа и без заголовков. В демо `consentId` находится в `params`. При резервной записи JSON сохраняется как строка `audit_event.body`, а при вычитке снова преобразуется в `JsonNode`.
 
 ## Обновление с версии 0.3
 
@@ -69,7 +69,7 @@ CompletionStage<Void> receipt = auditService.audit(event);
 - Main получает событие первым. При ошибке отправки сервис пробует Reserve с тем же UUID. Если попытка в Reserve не удалась, событие сохраняется в PostgreSQL. При насыщении слотов отправки Main диспетчер сразу направляет событие в резервную запись.
 - При 300 событиях во входной очереди диспетчер передаёт накопившийся снимок фоновому потоку записи. По умолчанию экземпляр принимает до 1 024 неподтверждённых событий, а писатель сохраняет пачки до 128 событий. Настройки доступны как `audit.ingress-flush-threshold`, `audit.capacity` и `audit.batch-size`. Порог 0 отключает сброс по длине очереди.
 - `audit.kafka-max-block` и `audit.kafka-delivery-timeout` по умолчанию равны 1 и 8 секундам. Их можно увеличить до `60s` и `120s`. Параметры подключения и безопасности задаются через `audit.main-properties` и `audit.reserve-properties`.
-- Вычитка использует `SKIP LOCKED`. Транзакция фиксирует аренду до отправки события. После Kafka ACK отдельная транзакция удаляет запись при совпадении токена аренды. Вставка и удаление выполняются методами Spring Data JPA, обновления JPA сохраняет через управляемые сущности. MapStruct переносит данные между записью и сущностью.
+- Вычитка использует `SKIP LOCKED`. Транзакция фиксирует аренду до отправки события. После Kafka ACK отдельная транзакция удаляет запись при совпадении токена аренды. Вставка и удаление выполняются методами Spring Data JPA, обновления JPA сохраняет через управляемые сущности.
 - При штатной остановке `@PreDestroy` пытается записать неподтверждённые события в PostgreSQL. Бюджет на остановку аудита настраивается через `audit.shutdown-timeout` и по умолчанию равен 30 секундам. Заложите его после ожидания остановки HTTP в общий бюджет завершения пода.
 - При принудительном завершении процесса возможна потеря событий из памяти. После неизвестного результата Kafka или падения между ACK и удалением из БД возможна повторная доставка с тем же UUID.
 

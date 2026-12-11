@@ -1,5 +1,9 @@
 package org.kidekdev.springaudit.delivery;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.UUID;
@@ -17,6 +21,7 @@ final class RecoveryWorker implements AutoCloseable {
 
     private final AuditRepository repository;
     private final AuditPublisher publisher;
+    private final ObjectMapper json;
     private final Duration lease;
     private final Duration sendTimeout;
     private final IntConsumer onDelivered;
@@ -24,9 +29,11 @@ final class RecoveryWorker implements AutoCloseable {
             Thread.ofPlatform().daemon().name("audit-recovery").factory());
     private long nextPoll;
 
-    RecoveryWorker(AuditRepository repository, AuditPublisher publisher, Duration lease, IntConsumer onDelivered) {
+    RecoveryWorker(AuditRepository repository, AuditPublisher publisher, ObjectMapper json, Duration lease,
+                   IntConsumer onDelivered) {
         this.repository = repository;
         this.publisher = publisher;
+        this.json = json;
         sendTimeout = publisher.recoveryTimeout();
         Duration minimumLease = sendTimeout.plusSeconds(5);
         this.lease = lease.compareTo(minimumLease) < 0 ? minimumLease : lease;
@@ -44,20 +51,16 @@ final class RecoveryWorker implements AutoCloseable {
         }
         try {
             var claim = repository.claim(Math.min(slots, 32), lease);
-            if (claim.messages().isEmpty()) {
+            if (claim.bodies().isEmpty()) {
                 nextPoll = System.nanoTime() + Duration.ofSeconds(1).toNanos();
                 return;
             }
             var sends = new LinkedHashMap<UUID, CompletableFuture<Delivery>>();
-            for (SerializedAuditMessage message : claim.messages()) {
+            for (var entry : claim.bodies().entrySet()) {
                 if (executor.isShutdown()) {
                     return;
                 }
-                CompletableFuture<Delivery> result = publisher.send(message, RECOVERY)
-                        .map(send -> send.handle((ignored, error) -> error == null ? Delivery.ACKNOWLEDGED : Delivery.FAILED)
-                                .toCompletableFuture())
-                        .orElseGet(() -> CompletableFuture.completedFuture(Delivery.DEFERRED));
-                sends.put(message.id(), result);
+                sends.put(entry.getKey(), send(entry.getKey(), entry.getValue()));
             }
             try {
                 CompletableFuture.allOf(sends.values().toArray(CompletableFuture[]::new))
@@ -76,6 +79,23 @@ final class RecoveryWorker implements AutoCloseable {
                 nextPoll = System.nanoTime() + Duration.ofSeconds(2).toNanos();
             }
         }
+    }
+
+    private CompletableFuture<Delivery> send(UUID id, String body) {
+        JsonNode payload;
+        try {
+            payload = json.readTree(body);
+            if (payload == null || !payload.isObject()) {
+                throw new IllegalArgumentException("Expected an audit JSON object");
+            }
+        } catch (JsonProcessingException | IllegalArgumentException e) {
+            LOG.log(System.Logger.Level.WARNING, "Invalid stored audit JSON for {0}", id);
+            return CompletableFuture.completedFuture(Delivery.FAILED);
+        }
+        return publisher.send(id, payload, RECOVERY)
+                .map(send -> send.handle((ignored, error) -> error == null ? Delivery.ACKNOWLEDGED : Delivery.FAILED)
+                        .toCompletableFuture())
+                .orElseGet(() -> CompletableFuture.completedFuture(Delivery.DEFERRED));
     }
 
     @Override

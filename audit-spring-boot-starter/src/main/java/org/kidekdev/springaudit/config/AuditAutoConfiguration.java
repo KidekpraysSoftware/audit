@@ -33,8 +33,8 @@ public class AuditAutoConfiguration {
     AuditDelivery auditService(AuditProperties settings, AuditRepository repository,
                                @Qualifier("auditIngressChannel") QueueChannel ingress, ObjectMapper json,
                                @Value("${spring.application.name:application}") String serviceName) {
-        var writer = json.writer().without(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-        return new AuditDelivery(settings, repository, new KafkaAuditPublisher(settings), ingress, writer, serviceName);
+        var auditJson = json.copy().disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        return new AuditDelivery(settings, repository, new KafkaAuditPublisher(settings), ingress, auditJson, serviceName);
     }
 
     @Bean

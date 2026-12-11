@@ -78,11 +78,11 @@ class AuditDeliveryTest {
     private static AnnotationConfigApplicationContext context(AuditRepository db, AuditPublisher publisher) {
         var config = new AuditProperties();
         config.setShutdownTimeout(Duration.ofSeconds(2));
-        var writer = JsonMapper.builder().addModule(new JavaTimeModule()).build().writer();
+        var json = JsonMapper.builder().addModule(new JavaTimeModule()).build();
         var context = new AnnotationConfigApplicationContext();
         context.register(IntegrationSupport.class);
         context.registerBean("auditService", AuditDelivery.class,
-                () -> new AuditDelivery(config, db, publisher, new QueueChannel(config.getCapacity()), writer, "test"),
+                () -> new AuditDelivery(config, db, publisher, new QueueChannel(config.getCapacity()), json, "test"),
                 definition -> ((org.springframework.beans.factory.support.AbstractBeanDefinition) definition).setDestroyMethodName(""));
         context.registerBean("auditIngressConsumer", PollingConsumer.class,
                 () -> context.getBean(AuditDelivery.class).ingressConsumer());

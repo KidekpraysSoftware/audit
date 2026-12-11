@@ -1,11 +1,14 @@
 package org.kidekdev.springaudit.delivery;
 
+import com.fasterxml.jackson.databind.JsonNode;
+
 import java.time.Duration;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletionStage;
 
 public interface AuditPublisher {
-    Optional<CompletionStage<Void>> send(SerializedAuditMessage message, Lane lane);
+    Optional<CompletionStage<Void>> send(UUID id, JsonNode payload, Lane lane);
 
     int remaining(Lane lane);
 
