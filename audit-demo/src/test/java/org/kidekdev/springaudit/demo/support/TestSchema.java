@@ -13,9 +13,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
-import static org.kidekdev.springaudit.demo.support.DockerAuditLab.MAIN;
-import static org.kidekdev.springaudit.demo.support.DockerAuditLab.RESERVE;
-
 public final class TestSchema implements AutoCloseable {
     private static final String JDBC = "jdbc:postgresql://127.0.0.1:35432/audit";
 
@@ -30,8 +27,6 @@ public final class TestSchema implements AutoCloseable {
             var settings = new AuditProperties();
             settings.setDatabaseSchema(name);
             settings.setSchemaAction("update");
-            settings.setMainBootstrapServers(MAIN);
-            settings.setReserveBootstrapServers(RESERVE);
             context.registerBean(DataSource.class, () -> dataSource);
             context.registerBean(AuditProperties.class, () -> settings);
             context.register(AuditPersistenceConfiguration.class);

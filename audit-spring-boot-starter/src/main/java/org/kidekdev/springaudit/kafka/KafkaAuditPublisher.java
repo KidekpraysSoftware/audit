@@ -2,15 +2,19 @@ package org.kidekdev.springaudit.kafka;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.common.config.ConfigDef;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.kidekdev.springaudit.config.AuditProperties;
 import org.kidekdev.springaudit.delivery.AuditPublisher;
 import org.kidekdev.springaudit.delivery.Lane;
+import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
+import org.springframework.boot.ssl.SslBundles;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.support.serializer.JsonSerializer;
+import org.springframework.util.StringUtils;
 
 import java.time.Duration;
-import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,46 +23,68 @@ import java.util.concurrent.CompletionStage;
 import java.util.function.Function;
 
 public final class KafkaAuditPublisher implements AuditPublisher {
-    private final String topic;
-    private final long maxBlockMillis;
-    private final int deliveryTimeoutMillis;
+    private final Duration recoveryTimeout;
     private final Cluster main;
     private final Cluster reserve;
     private volatile boolean closing;
 
     public KafkaAuditPublisher(AuditProperties config) {
-        this(config, settings -> new DefaultKafkaProducerFactory<>(
+        this(config, null);
+    }
+
+    public KafkaAuditPublisher(AuditProperties config, SslBundles sslBundles) {
+        this(config, sslBundles, settings -> new DefaultKafkaProducerFactory<>(
                 settings, new StringSerializer(), new JsonSerializer<JsonNode>().noTypeInfo(), false));
     }
 
-    KafkaAuditPublisher(AuditProperties config,
+    KafkaAuditPublisher(AuditProperties config, SslBundles sslBundles,
                         Function<Map<String, Object>, DefaultKafkaProducerFactory<String, JsonNode>> producerFactory) {
-        topic = config.getTopic();
-        maxBlockMillis = config.getKafkaMaxBlock().toMillis();
-        deliveryTimeoutMillis = Math.toIntExact(config.getKafkaDeliveryTimeout().toMillis());
-        main = createCluster("main", config.getMainBootstrapServers(), config.getMainProperties(), producerFactory);
+        var mainSettings = producerSettings("main", config.getMainKafka(), sslBundles);
+        var reserveSettings = producerSettings("reserve", config.getReserveKafka(), sslBundles);
+        recoveryTimeout = Duration.ofMillis(sendBudgetMillis(mainSettings) + sendBudgetMillis(reserveSettings) + 1_000);
+        main = new Cluster("main", config.getMainKafka().getTemplate().getDefaultTopic(), producerFactory.apply(mainSettings));
         try {
-            reserve = createCluster("reserve", config.getReserveBootstrapServers(), config.getReserveProperties(), producerFactory);
+            reserve = new Cluster("reserve", config.getReserveKafka().getTemplate().getDefaultTopic(),
+                    producerFactory.apply(reserveSettings));
         } catch (RuntimeException e) {
             main.close(Duration.ZERO);
             throw e;
         }
     }
 
-    private Cluster createCluster(String name, String bootstrapServers, Map<String, String> properties,
-                                  Function<Map<String, Object>, DefaultKafkaProducerFactory<String, JsonNode>> producerFactory) {
-        var settings = new HashMap<String, Object>(properties);
-        settings.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
+    private static Map<String, Object> producerSettings(String name, KafkaProperties kafka, SslBundles sslBundles) {
+        var settings = kafka.buildProducerProperties(sslBundles);
+        var servers = (List<?>) ConfigDef.parseType(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG,
+                settings.get(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG), ConfigDef.Type.LIST);
+        if (servers == null || servers.isEmpty() || !StringUtils.hasText(kafka.getTemplate().getDefaultTopic())) {
+            throw new IllegalArgumentException("Set bootstrap-servers and template.default-topic for audit." + name + "-kafka");
+        }
+
+        long maxBlock = millis(settings, ProducerConfig.MAX_BLOCK_MS_CONFIG, 1_000);
+        long deliveryTimeout = millis(settings, ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, 8_000);
+        long linger = millis(settings, ProducerConfig.LINGER_MS_CONFIG, 5);
+        if (maxBlock < 1 || maxBlock > 60_000 || deliveryTimeout < 1_000 || deliveryTimeout > 120_000) {
+            throw new IllegalArgumentException("Invalid producer timeouts for audit." + name + "-kafka");
+        }
+
         settings.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
         settings.put(ProducerConfig.ACKS_CONFIG, "all");
-        settings.put(ProducerConfig.MAX_IN_FLIGHT_REQUESTS_PER_CONNECTION, 5);
-        settings.put(ProducerConfig.RETRIES_CONFIG, Integer.MAX_VALUE);
-        settings.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, maxBlockMillis);
-        settings.put(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, Math.min(3_000, deliveryTimeoutMillis - 5));
-        settings.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, deliveryTimeoutMillis);
-        settings.put(ProducerConfig.LINGER_MS_CONFIG, 5);
+        settings.putIfAbsent(ProducerConfig.MAX_IN_FLIGHT_REQUESTS_PER_CONNECTION, 5);
+        settings.putIfAbsent(ProducerConfig.RETRIES_CONFIG, Integer.MAX_VALUE);
+        settings.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, maxBlock);
+        settings.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, (int) deliveryTimeout);
+        settings.put(ProducerConfig.LINGER_MS_CONFIG, linger);
+        settings.putIfAbsent(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, (int) Math.clamp(deliveryTimeout - linger, 1, 3_000));
         settings.putIfAbsent(ProducerConfig.BUFFER_MEMORY_CONFIG, 16L * 1024 * 1024);
-        return new Cluster(name, topic, producerFactory.apply(settings));
+        return settings;
+    }
+
+    private static long millis(Map<String, Object> settings, String key, long defaultValue) {
+        return (long) ConfigDef.parseType(key, settings.getOrDefault(key, defaultValue), ConfigDef.Type.LONG);
+    }
+
+    private static long sendBudgetMillis(Map<String, Object> settings) {
+        return (long) settings.get(ProducerConfig.MAX_BLOCK_MS_CONFIG) + (int) settings.get(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG);
     }
 
     @Override
@@ -96,7 +122,7 @@ public final class KafkaAuditPublisher implements AuditPublisher {
 
     @Override
     public Duration recoveryTimeout() {
-        return Duration.ofMillis(2L * (maxBlockMillis + deliveryTimeoutMillis) + 1_000);
+        return recoveryTimeout;
     }
 
     @Override

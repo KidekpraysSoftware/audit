@@ -12,7 +12,9 @@ import org.kidekdev.springaudit.config.AuditProperties;
 import org.springframework.kafka.support.serializer.JsonSerializer;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -30,8 +32,10 @@ class KafkaAuditPublisherTest {
 
     @BeforeEach
     void configureClusters() {
-        settings.setMainBootstrapServers("main:9092");
-        settings.setReserveBootstrapServers("reserve:9092");
+        settings.getMainKafka().setBootstrapServers(List.of("main:9092"));
+        settings.getMainKafka().getTemplate().setDefaultTopic("main-audit");
+        settings.getReserveKafka().getProducer().setBootstrapServers(List.of("reserve:9092"));
+        settings.getReserveKafka().getTemplate().setDefaultTopic("reserve-audit");
     }
 
     @Test
@@ -43,6 +47,8 @@ class KafkaAuditPublisherTest {
             assertTrue(reserve.history().isEmpty());
             assertTrue(main.errorNext(new TimeoutException("Main ACK timed out")));
             await(() -> reserve.history().size() == 1);
+            assertEquals("main-audit", main.history().getFirst().topic());
+            assertEquals("reserve-audit", reserve.history().getFirst().topic());
             for (var record : List.of(main.history().getFirst(), reserve.history().getFirst())) {
                 assertEquals(id.toString(), record.key());
                 assertSame(payload, record.value());
@@ -71,9 +77,36 @@ class KafkaAuditPublisherTest {
         }
     }
 
+    @Test
+    void buildsProducerSettingsAndUsesBothClustersForTheRecoveryTimeout() {
+        settings.getMainKafka().getProducer().setCompressionType("gzip");
+        settings.getMainKafka().getProperties().put(ProducerConfig.MAX_BLOCK_MS_CONFIG, "700");
+        settings.getMainKafka().getProducer().getProperties().put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, "2000");
+        settings.getReserveKafka().getProducer().getProperties().put(ProducerConfig.MAX_BLOCK_MS_CONFIG, "900");
+        settings.getReserveKafka().getProducer().getProperties().put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, "3000");
+
+        var producerSettings = new ArrayList<Map<String, Object>>();
+        var publisher = new KafkaAuditPublisher(settings, null, properties -> {
+            producerSettings.add(properties);
+            return producerFactory(properties);
+        });
+        try {
+            assertEquals("gzip", producerSettings.getFirst().get(ProducerConfig.COMPRESSION_TYPE_CONFIG));
+            assertEquals(1995, producerSettings.getFirst().get(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG));
+            assertEquals(List.of("reserve:9092"), producerSettings.getLast().get(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG));
+            assertEquals(Duration.ofMillis(7_600), publisher.recoveryTimeout());
+        } finally {
+            publisher.close(Duration.ZERO);
+        }
+    }
+
     private KafkaAuditPublisher publisher() {
-        return new KafkaAuditPublisher(settings, properties -> new TestKafkaProducerFactory(properties,
-                "main:9092".equals(properties.get(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG)) ? main : reserve));
+        return new KafkaAuditPublisher(settings, null, this::producerFactory);
+    }
+
+    private TestKafkaProducerFactory producerFactory(Map<String, Object> properties) {
+        return new TestKafkaProducerFactory(properties,
+                List.of("main:9092").equals(properties.get(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG)) ? main : reserve);
     }
 
     private static MockProducer<String, JsonNode> producer() {

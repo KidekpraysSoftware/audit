@@ -24,8 +24,10 @@ spring:
 
 audit:
   enabled: true
-  main-bootstrap-servers: 127.0.0.1:39093
-  reserve-bootstrap-servers: 127.0.0.1:49093
+  main-kafka:
+    bootstrap-servers: 127.0.0.1:39093
+  reserve-kafka:
+    bootstrap-servers: 127.0.0.1:49093
   schema-action: update
 
 logging:

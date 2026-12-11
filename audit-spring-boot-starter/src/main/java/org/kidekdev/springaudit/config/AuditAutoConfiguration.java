@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import org.kidekdev.springaudit.delivery.AuditDelivery;
 import org.kidekdev.springaudit.delivery.AuditRepository;
 import org.kidekdev.springaudit.kafka.KafkaAuditPublisher;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -13,6 +14,7 @@ import org.springframework.boot.autoconfigure.data.jpa.JpaRepositoriesAutoConfig
 import org.springframework.boot.autoconfigure.integration.IntegrationAutoConfiguration;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.ssl.SslBundles;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.integration.channel.QueueChannel;
@@ -32,9 +34,11 @@ public class AuditAutoConfiguration {
     @Bean(destroyMethod = "")
     AuditDelivery auditService(AuditProperties settings, AuditRepository repository,
                                @Qualifier("auditIngressChannel") QueueChannel ingress, ObjectMapper json,
+                               ObjectProvider<SslBundles> sslBundles,
                                @Value("${spring.application.name:application}") String serviceName) {
         var auditJson = json.copy().disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-        return new AuditDelivery(settings, repository, new KafkaAuditPublisher(settings), ingress, auditJson, serviceName);
+        var publisher = new KafkaAuditPublisher(settings, sslBundles.getIfAvailable());
+        return new AuditDelivery(settings, repository, publisher, ingress, auditJson, serviceName);
     }
 
     @Bean

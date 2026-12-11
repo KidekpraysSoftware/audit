@@ -7,10 +7,11 @@ services:
     image: kidekaudit:spring-boot3
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/audit
-      AUDIT_MAIN_BOOTSTRAP_SERVERS: kafka-main:9094
-      AUDIT_RESERVE_BOOTSTRAP_SERVERS: kafka-reserve:9094
+      AUDIT_MAINKAFKA_BOOTSTRAPSERVERS: kafka-main:9094
+      AUDIT_RESERVEKAFKA_BOOTSTRAPSERVERS: kafka-reserve:9094
       AUDIT_SCHEMA_ACTION: '${AUDIT_SCHEMA_ACTION:-validate}'
-      AUDIT_TOPIC: '${AUDIT_TOPIC:-audit}'
+      AUDIT_MAINKAFKA_TEMPLATE_DEFAULTTOPIC: '${AUDIT_MAINKAFKA_TEMPLATE_DEFAULTTOPIC:-audit}'
+      AUDIT_RESERVEKAFKA_TEMPLATE_DEFAULTTOPIC: '${AUDIT_RESERVEKAFKA_TEMPLATE_DEFAULTTOPIC:-audit}'
     ports:
       - target: 18080
         host_ip: 127.0.0.1

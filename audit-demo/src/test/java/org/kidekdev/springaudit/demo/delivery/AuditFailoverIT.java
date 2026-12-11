@@ -32,7 +32,10 @@ class AuditFailoverIT {
         try (var schema = new TestSchema();
              var app = new SpringApplicationBuilder(AuditDemoApplication.class).web(WebApplicationType.NONE).run(
                      "--audit.database-schema=" + schema.name(), "--audit.schema-action=validate",
-                     "--audit.topic=" + topic, "--audit.kafka-delivery-timeout=2s")) {
+                     "--audit.main-kafka.template.default-topic=" + topic,
+                     "--audit.reserve-kafka.template.default-topic=" + topic,
+                     "--audit.main-kafka.producer.properties[delivery.timeout.ms]=2000",
+                     "--audit.reserve-kafka.producer.properties[delivery.timeout.ms]=2000")) {
             AuditService audit = app.getBean(AuditService.class);
             ObjectMapper json = app.getBean(ObjectMapper.class);
             var main = submit(audit);
