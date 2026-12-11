@@ -2,7 +2,6 @@ package org.kidekdev.springaudit.kafka;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
-import org.apache.kafka.clients.producer.ProducerConfig;
 import org.kidekdev.springaudit.delivery.AuditPublisher;
 import org.kidekdev.springaudit.delivery.Lane;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -45,7 +44,8 @@ public final class KafkaAuditPublisher implements AuditPublisher {
                                @Qualifier("mainLiveSlots") Semaphore mainLiveSlots,
                                @Qualifier("mainRecoverySlots") Semaphore mainRecoverySlots,
                                @Qualifier("reserveLiveSlots") Semaphore reserveLiveSlots,
-                               @Qualifier("reserveRecoverySlots") Semaphore reserveRecoverySlots) {
+                               @Qualifier("reserveRecoverySlots") Semaphore reserveRecoverySlots,
+                               @Qualifier("kafkaRecoveryTimeout") Duration recoveryTimeout) {
         this.mainKafkaTemplate = mainKafkaTemplate;
         this.reserveKafkaTemplate = reserveKafkaTemplate;
         this.mainBreaker = mainBreaker;
@@ -57,13 +57,7 @@ public final class KafkaAuditPublisher implements AuditPublisher {
         this.reserveLiveSlots = reserveLiveSlots;
         this.reserveRecoverySlots = reserveRecoverySlots;
         totalPermits = availablePermits();
-        recoveryTimeout = Duration.ofMillis(sendBudgetMillis(mainKafkaTemplate) + sendBudgetMillis(reserveKafkaTemplate) + 1_000);
-    }
-
-    private static long sendBudgetMillis(KafkaTemplate<String, JsonNode> template) {
-        var settings = template.getProducerFactory().getConfigurationProperties();
-        return ((Number) settings.get(ProducerConfig.MAX_BLOCK_MS_CONFIG)).longValue()
-                + ((Number) settings.get(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG)).longValue();
+        this.recoveryTimeout = recoveryTimeout;
     }
 
     @Override

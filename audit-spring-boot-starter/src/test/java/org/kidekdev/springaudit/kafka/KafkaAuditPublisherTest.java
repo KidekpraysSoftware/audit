@@ -5,7 +5,6 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import org.apache.kafka.clients.producer.MockProducer;
-import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.errors.TimeoutException;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.AfterEach;
@@ -40,6 +39,7 @@ class KafkaAuditPublisherTest {
     private final Semaphore mainRecoverySlots = new Semaphore(2);
     private final Semaphore reserveLiveSlots = new Semaphore(3);
     private final Semaphore reserveRecoverySlots = new Semaphore(4);
+    private final Duration recoveryTimeout = Duration.ofSeconds(17);
     private final List<TestKafkaProducerFactory> factories = new ArrayList<>();
     private final UUID id = UUID.randomUUID();
     private final JsonNode payload = JsonNodeFactory.instance.objectNode().put("serviceName", "согласия");
@@ -123,13 +123,10 @@ class KafkaAuditPublisherTest {
     }
 
     @Test
-    void usesBothTemplatesForTheRecoveryTimeout() {
-        var publisher = new KafkaAuditPublisher(
-                template(main, "main-audit", 700, 2_000),
-                template(reserve, "reserve-audit", 900, 3_000), mainBreaker, reserveBreaker, mainCalls, reserveCalls,
-                mainLiveSlots, mainRecoverySlots, reserveLiveSlots, reserveRecoverySlots);
+    void usesInjectedRecoveryTimeoutAndStopsExecutors() {
+        var publisher = publisher();
         try {
-            assertEquals(Duration.ofMillis(7_600), publisher.recoveryTimeout());
+            assertSame(recoveryTimeout, publisher.recoveryTimeout());
         } finally {
             publisher.close(Duration.ZERO);
         }
@@ -139,16 +136,13 @@ class KafkaAuditPublisherTest {
 
     private KafkaAuditPublisher publisher() {
         return new KafkaAuditPublisher(
-                template(main, "main-audit", 1_000, 8_000),
-                template(reserve, "reserve-audit", 1_000, 8_000), mainBreaker, reserveBreaker, mainCalls, reserveCalls,
-                mainLiveSlots, mainRecoverySlots, reserveLiveSlots, reserveRecoverySlots);
+                template(main, "main-audit"), template(reserve, "reserve-audit"),
+                mainBreaker, reserveBreaker, mainCalls, reserveCalls,
+                mainLiveSlots, mainRecoverySlots, reserveLiveSlots, reserveRecoverySlots, recoveryTimeout);
     }
 
-    private KafkaTemplate<String, JsonNode> template(MockProducer<String, JsonNode> producer, String topic,
-                                                      long maxBlock, int deliveryTimeout) {
-        var factory = new TestKafkaProducerFactory(Map.of(
-                ProducerConfig.MAX_BLOCK_MS_CONFIG, maxBlock,
-                ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, deliveryTimeout), producer);
+    private KafkaTemplate<String, JsonNode> template(MockProducer<String, JsonNode> producer, String topic) {
+        var factory = new TestKafkaProducerFactory(Map.of(), producer);
         factories.add(factory);
         var template = new KafkaTemplate<>(factory);
         template.setDefaultTopic(topic);

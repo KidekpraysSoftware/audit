@@ -92,6 +92,13 @@ public class AuditKafkaConfiguration {
     }
 
     @Bean(defaultCandidate = false)
+    Duration kafkaRecoveryTimeout(
+            @Qualifier("mainKafkaProducerFactory") DefaultKafkaProducerFactory<String, JsonNode> mainFactory,
+            @Qualifier("reserveKafkaProducerFactory") DefaultKafkaProducerFactory<String, JsonNode> reserveFactory) {
+        return Duration.ofMillis(sendBudgetMillis(mainFactory) + sendBudgetMillis(reserveFactory) + 1_000);
+    }
+
+    @Bean(defaultCandidate = false)
     KafkaTemplate<String, JsonNode> mainKafkaTemplate(AuditProperties audit,
             @Qualifier("mainKafkaProducerFactory") DefaultKafkaProducerFactory<String, JsonNode> factory) {
         return kafkaTemplate(audit.getMainKafka(), factory);
@@ -134,6 +141,12 @@ public class AuditKafkaConfiguration {
 
     private static long millis(Map<String, Object> settings, String key, long defaultValue) {
         return (long) ConfigDef.parseType(key, settings.getOrDefault(key, defaultValue), ConfigDef.Type.LONG);
+    }
+
+    private static long sendBudgetMillis(DefaultKafkaProducerFactory<String, JsonNode> factory) {
+        var settings = factory.getConfigurationProperties();
+        return ((Number) settings.get(ProducerConfig.MAX_BLOCK_MS_CONFIG)).longValue()
+                + ((Number) settings.get(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG)).longValue();
     }
 
     private static KafkaTemplate<String, JsonNode> kafkaTemplate(

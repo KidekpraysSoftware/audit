@@ -10,6 +10,7 @@ import org.kidekdev.springaudit.demo.AuditDemoApplication;
 import org.kidekdev.springaudit.demo.consent.CreateConsentEvent;
 import org.kidekdev.springaudit.demo.support.DockerAuditLab;
 import org.kidekdev.springaudit.demo.support.TestSchema;
+import org.kidekdev.springaudit.kafka.KafkaAuditPublisher;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -42,8 +43,10 @@ class AuditFailoverIT {
                      "--audit.main-kafka.template.default-topic=" + topic,
                      "--audit.reserve-kafka.template.default-topic=" + topic,
                      "--audit.main-kafka.producer.compression-type=gzip",
+                     "--audit.main-kafka.producer.properties[max.block.ms]=700",
+                     "--audit.reserve-kafka.producer.properties[max.block.ms]=900",
                      "--audit.main-kafka.producer.properties[delivery.timeout.ms]=2000",
-                     "--audit.reserve-kafka.producer.properties[delivery.timeout.ms]=2000")) {
+                     "--audit.reserve-kafka.producer.properties[delivery.timeout.ms]=3000")) {
             var mainTemplate = app.getBean("mainKafkaTemplate", KafkaTemplate.class);
             var reserveTemplate = app.getBean("reserveKafkaTemplate", KafkaTemplate.class);
             var mainBreaker = app.getBean("mainCircuitBreaker", CircuitBreaker.class);
@@ -65,9 +68,10 @@ class AuditFailoverIT {
             assertSame(app.getBean("kafkaTemplate"), app.getBean(KafkaTemplate.class));
             for (var template : List.of(mainTemplate, reserveTemplate)) {
                 assertEquals(topic, template.getDefaultTopic());
-                assertEquals(2_000, template.getProducerFactory().getConfigurationProperties()
-                        .get(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG));
             }
+            var recoveryTimeout = app.getBean("kafkaRecoveryTimeout", Duration.class);
+            assertEquals(Duration.ofMillis(7_600), recoveryTimeout);
+            assertSame(recoveryTimeout, app.getBean(KafkaAuditPublisher.class).recoveryTimeout());
             assertEquals("gzip", mainTemplate.getProducerFactory().getConfigurationProperties()
                     .get(ProducerConfig.COMPRESSION_TYPE_CONFIG));
             AuditService audit = app.getBean(AuditService.class);
