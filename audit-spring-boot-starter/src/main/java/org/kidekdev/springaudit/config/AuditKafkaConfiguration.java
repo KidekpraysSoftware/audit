@@ -1,8 +1,12 @@
 package org.kidekdev.springaudit.config;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.config.ConfigDef;
+import org.apache.kafka.common.errors.RecordTooLargeException;
+import org.apache.kafka.common.errors.SerializationException;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.kidekdev.springaudit.kafka.KafkaAuditPublisher;
 import org.springframework.beans.factory.ObjectProvider;
@@ -16,11 +20,29 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.serializer.JsonSerializer;
 import org.springframework.util.StringUtils;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
 @Import(KafkaAuditPublisher.class)
 public class AuditKafkaConfiguration {
+    private static final CircuitBreakerConfig BREAKER_CONFIG = CircuitBreakerConfig.custom()
+            .slidingWindowSize(10).minimumNumberOfCalls(4).failureRateThreshold(50)
+            .waitDurationInOpenState(Duration.ofSeconds(10))
+            .permittedNumberOfCallsInHalfOpenState(1)
+            .ignoreExceptions(RecordTooLargeException.class, SerializationException.class)
+            .build();
+
+    @Bean(defaultCandidate = false)
+    CircuitBreaker mainCircuitBreaker() {
+        return CircuitBreaker.of("main", BREAKER_CONFIG);
+    }
+
+    @Bean(defaultCandidate = false)
+    CircuitBreaker reserveCircuitBreaker() {
+        return CircuitBreaker.of("reserve", BREAKER_CONFIG);
+    }
+
     @Bean(defaultCandidate = false)
     DefaultKafkaProducerFactory<String, JsonNode> mainKafkaProducerFactory(
             AuditProperties audit, ObjectProvider<SslBundles> sslBundles) {

@@ -2,10 +2,7 @@ package org.kidekdev.springaudit.kafka;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
-import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import org.apache.kafka.clients.producer.ProducerConfig;
-import org.apache.kafka.common.errors.RecordTooLargeException;
-import org.apache.kafka.common.errors.SerializationException;
 import org.kidekdev.springaudit.delivery.AuditPublisher;
 import org.kidekdev.springaudit.delivery.Lane;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -28,18 +25,12 @@ import static java.util.concurrent.TimeUnit.NANOSECONDS;
 public final class KafkaAuditPublisher implements AuditPublisher {
     private static final int LIVE_LIMIT = 32;
     private static final int RECOVERY_LIMIT = 16;
-    private static final CircuitBreakerConfig BREAKER_CONFIG = CircuitBreakerConfig.custom()
-            .slidingWindowSize(10).minimumNumberOfCalls(4).failureRateThreshold(50)
-            .waitDurationInOpenState(Duration.ofSeconds(10))
-            .permittedNumberOfCallsInHalfOpenState(1)
-            .ignoreExceptions(RecordTooLargeException.class, SerializationException.class)
-            .build();
 
     private final Duration recoveryTimeout;
     private final KafkaTemplate<String, JsonNode> mainKafkaTemplate;
     private final KafkaTemplate<String, JsonNode> reserveKafkaTemplate;
-    private final CircuitBreaker mainBreaker = CircuitBreaker.of("main", BREAKER_CONFIG);
-    private final CircuitBreaker reserveBreaker = CircuitBreaker.of("reserve", BREAKER_CONFIG);
+    private final CircuitBreaker mainBreaker;
+    private final CircuitBreaker reserveBreaker;
     private final Semaphore mainLiveSlots = new Semaphore(LIVE_LIMIT);
     private final Semaphore mainRecoverySlots = new Semaphore(RECOVERY_LIMIT);
     private final Semaphore reserveLiveSlots = new Semaphore(LIVE_LIMIT);
@@ -51,9 +42,13 @@ public final class KafkaAuditPublisher implements AuditPublisher {
     private volatile boolean closing;
 
     public KafkaAuditPublisher(@Qualifier("mainKafkaTemplate") KafkaTemplate<String, JsonNode> mainKafkaTemplate,
-                               @Qualifier("reserveKafkaTemplate") KafkaTemplate<String, JsonNode> reserveKafkaTemplate) {
+                               @Qualifier("reserveKafkaTemplate") KafkaTemplate<String, JsonNode> reserveKafkaTemplate,
+                               @Qualifier("mainCircuitBreaker") CircuitBreaker mainBreaker,
+                               @Qualifier("reserveCircuitBreaker") CircuitBreaker reserveBreaker) {
         this.mainKafkaTemplate = mainKafkaTemplate;
         this.reserveKafkaTemplate = reserveKafkaTemplate;
+        this.mainBreaker = mainBreaker;
+        this.reserveBreaker = reserveBreaker;
         recoveryTimeout = Duration.ofMillis(sendBudgetMillis(mainKafkaTemplate) + sendBudgetMillis(reserveKafkaTemplate) + 1_000);
     }
 

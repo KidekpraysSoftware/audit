@@ -2,6 +2,8 @@ package org.kidekdev.springaudit.kafka;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import org.apache.kafka.clients.producer.MockProducer;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.errors.TimeoutException;
@@ -26,6 +28,9 @@ import static org.kidekdev.springaudit.delivery.Lane.LIVE;
 class KafkaAuditPublisherTest {
     private final MockProducer<String, JsonNode> main = producer();
     private final MockProducer<String, JsonNode> reserve = producer();
+    private final CircuitBreaker mainBreaker = CircuitBreaker.of("test-main",
+            CircuitBreakerConfig.custom().minimumNumberOfCalls(4).build());
+    private final CircuitBreaker reserveBreaker = CircuitBreaker.ofDefaults("test-reserve");
     private final List<TestKafkaProducerFactory> factories = new ArrayList<>();
     private final UUID id = UUID.randomUUID();
     private final JsonNode payload = JsonNodeFactory.instance.objectNode().put("serviceName", "согласия");
@@ -87,6 +92,8 @@ class KafkaAuditPublisherTest {
                 assertTrue(reserve.completeNext());
                 result.get(5, TimeUnit.SECONDS);
             }
+            assertEquals(CircuitBreaker.State.OPEN, mainBreaker.getState());
+            assertEquals(CircuitBreaker.State.CLOSED, reserveBreaker.getState());
 
             var result = publisher.send(id, payload, LIVE).orElseThrow().toCompletableFuture();
             await(() -> reserve.history().size() == 5 || main.history().size() > 4);
@@ -104,7 +111,7 @@ class KafkaAuditPublisherTest {
     void usesBothTemplatesForTheRecoveryTimeout() {
         var publisher = new KafkaAuditPublisher(
                 template(main, "main-audit", 700, 2_000),
-                template(reserve, "reserve-audit", 900, 3_000));
+                template(reserve, "reserve-audit", 900, 3_000), mainBreaker, reserveBreaker);
         try {
             assertEquals(Duration.ofMillis(7_600), publisher.recoveryTimeout());
         } finally {
@@ -115,7 +122,7 @@ class KafkaAuditPublisherTest {
     private KafkaAuditPublisher publisher() {
         return new KafkaAuditPublisher(
                 template(main, "main-audit", 1_000, 8_000),
-                template(reserve, "reserve-audit", 1_000, 8_000));
+                template(reserve, "reserve-audit", 1_000, 8_000), mainBreaker, reserveBreaker);
     }
 
     private KafkaTemplate<String, JsonNode> template(MockProducer<String, JsonNode> producer, String topic,

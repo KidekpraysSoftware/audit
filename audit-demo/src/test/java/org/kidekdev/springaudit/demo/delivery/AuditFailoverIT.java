@@ -1,6 +1,7 @@
 package org.kidekdev.springaudit.demo.delivery;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.junit.jupiter.api.Test;
 import org.kidekdev.springaudit.api.AuditService;
@@ -42,7 +43,10 @@ class AuditFailoverIT {
                      "--audit.reserve-kafka.producer.properties[delivery.timeout.ms]=2000")) {
             var mainTemplate = app.getBean("mainKafkaTemplate", KafkaTemplate.class);
             var reserveTemplate = app.getBean("reserveKafkaTemplate", KafkaTemplate.class);
+            var mainBreaker = app.getBean("mainCircuitBreaker", CircuitBreaker.class);
+            var reserveBreaker = app.getBean("reserveCircuitBreaker", CircuitBreaker.class);
             assertNotSame(mainTemplate.getProducerFactory(), reserveTemplate.getProducerFactory());
+            assertNotSame(mainBreaker, reserveBreaker);
             assertSame(app.getBean("kafkaTemplate"), app.getBean(KafkaTemplate.class));
             for (var template : List.of(mainTemplate, reserveTemplate)) {
                 assertEquals(topic, template.getDefaultTopic());
@@ -64,6 +68,8 @@ class AuditFailoverIT {
                 var fallback = DockerAuditLab.scan(RESERVE, topic);
                 assertEquals(1, fallback.size());
                 assertBody(json, reserve, fallback.get(reserve.id()));
+                assertEquals(1, mainBreaker.getMetrics().getNumberOfFailedCalls());
+                assertEquals(1, reserveBreaker.getMetrics().getNumberOfSuccessfulCalls());
                 assertEquals(0, audit.stats().databaseAccepted());
 
                 DockerAuditLab.stop("kafka-reserve");
