@@ -9,9 +9,6 @@ import java.time.Instant;
 @Mapper
 public interface AuditEntityMapper {
     @Mapping(target = "queuedAt", source = "now")
-    @Mapping(target = "eligibleAt", source = "now")
-    @Mapping(target = "claimToken", ignore = true)
-    @Mapping(target = "failures", ignore = true)
     AuditEventEntity toEntity(AuditRecord event, Instant now);
 
     AuditRecord toRecord(AuditEventEntity entity);

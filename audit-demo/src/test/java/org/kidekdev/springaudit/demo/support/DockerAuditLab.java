@@ -1,14 +1,17 @@
 package org.kidekdev.springaudit.demo.support;
 
+import jakarta.persistence.EntityManagerFactory;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
-import org.hibernate.SessionFactory;
-import org.hibernate.cfg.Configuration;
-import org.kidekdev.springaudit.persistence.AuditEventEntity;
+import org.kidekdev.springaudit.config.AuditPersistenceConfiguration;
+import org.kidekdev.springaudit.config.AuditProperties;
+import org.kidekdev.springaudit.delivery.AuditRepository;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 import javax.sql.DataSource;
@@ -104,42 +107,57 @@ public final class DockerAuditLab {
     public static final class TestSchema implements AutoCloseable {
         private final String name = "audit_it_" + UUID.randomUUID().toString().replace("-", "");
         private final DataSource dataSource = new DriverManagerDataSource(JDBC, "audit", "audit-local");
-        private final SessionFactory sessions;
+        private final JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        private final AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
 
         public TestSchema() {
-            var config = new Configuration().addAnnotatedClass(AuditEventEntity.class)
-                    .setProperty("hibernate.default_schema", name);
-            config.getProperties().put("hibernate.connection.datasource", dataSource);
-            sessions = config.buildSessionFactory();
+            jdbc.execute("create schema " + name);
             try {
-                sessions.getSchemaManager().exportMappedObjects(true);
+                var settings = new AuditProperties();
+                settings.setDatabaseSchema(name);
+                settings.setSchemaAction("update");
+                settings.setMainBootstrapServers(MAIN);
+                settings.setReserveBootstrapServers(RESERVE);
+                context.registerBean(DataSource.class, () -> dataSource);
+                context.registerBean(AuditProperties.class, () -> settings);
+                context.register(AuditPersistenceConfiguration.class);
+                context.refresh();
             } catch (RuntimeException e) {
-                sessions.close();
+                close();
                 throw e;
             }
         }
 
         public long count() {
-            return sessions.fromTransaction(session -> session.createSelectionQuery(
-                    "select count(*) from AuditEventEntity", Long.class).getSingleResult());
+            return jdbc.queryForObject("select count(*) from " + name + ".audit_event", Long.class);
         }
 
-        public SessionFactory sessions() {
-            return sessions;
+        public AuditRepository repository() {
+            return context.getBean(AuditRepository.class);
+        }
+
+        public EntityManagerFactory entityManagerFactory() {
+            return context.getBean("auditEntityManagerFactory", EntityManagerFactory.class);
+        }
+
+        public boolean isBlockingAnotherConnection(int backendPid) {
+            return jdbc.queryForObject("""
+                    select exists (
+                        select 1 from pg_stat_activity where ? = any(pg_blocking_pids(pid))
+                    )
+                    """, Boolean.class, backendPid);
         }
 
         public String name() {
             return name;
         }
 
-        public DataSource dataSource() {
-            return dataSource;
-        }
-
         @Override
         public void close() {
-            try (sessions) {
-                sessions.getSchemaManager().dropMappedObjects(true);
+            try {
+                context.close();
+            } finally {
+                jdbc.execute("drop schema " + name + " cascade");
             }
         }
     }

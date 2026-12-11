@@ -1,15 +1,18 @@
 package org.kidekdev.springaudit.persistence;
 
-import lombok.AccessLevel;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Getter;
-import lombok.NoArgsConstructor;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
+import lombok.AccessLevel;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import org.springframework.data.domain.Persistable;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -17,11 +20,9 @@ import java.util.concurrent.ThreadLocalRandom;
 
 @Entity
 @Getter
-@Builder
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-@AllArgsConstructor(access = AccessLevel.PACKAGE)
 @Table(name = "audit_event", indexes = @Index(name = "audit_event_eligible_idx", columnList = "eligible_at,id"))
-public class AuditEventEntity {
+public class AuditEventEntity implements Persistable<UUID> {
     @Id
     private UUID id;
 
@@ -46,6 +47,31 @@ public class AuditEventEntity {
 
     @Column(nullable = false)
     private int failures;
+
+    @Transient
+    @Getter(AccessLevel.NONE)
+    private boolean persisted;
+
+    @Builder
+    AuditEventEntity(UUID id, Instant occurredAt, String type, byte[] payload, Instant queuedAt) {
+        this.id = id;
+        this.occurredAt = occurredAt;
+        this.type = type;
+        this.payload = payload;
+        this.queuedAt = queuedAt;
+        this.eligibleAt = queuedAt;
+    }
+
+    @Override
+    public boolean isNew() {
+        return !persisted;
+    }
+
+    @PostLoad
+    @PostPersist
+    private void markPersisted() {
+        persisted = true;
+    }
 
     void claim(UUID token, Instant deadline) {
         claimToken = token;

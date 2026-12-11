@@ -2,18 +2,18 @@ package org.kidekdev.springaudit.demo.persistence;
 
 import jakarta.persistence.LockModeType;
 import org.junit.jupiter.api.Test;
-import org.kidekdev.springaudit.config.AuditProperties;
 import org.kidekdev.springaudit.delivery.AuditRecord;
 import org.kidekdev.springaudit.delivery.AuditRepository;
 import org.kidekdev.springaudit.demo.support.DockerAuditLab;
 import org.kidekdev.springaudit.persistence.AuditEntityMapperImpl;
 import org.kidekdev.springaudit.persistence.AuditEventEntity;
-import org.kidekdev.springaudit.persistence.HibernateAuditRepository;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
@@ -24,33 +24,34 @@ import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.kidekdev.springaudit.delivery.AuditRepository.Delivery.ACKNOWLEDGED;
+import static org.kidekdev.springaudit.delivery.AuditRepository.Delivery.FAILED;
 
 class AuditRepositoryIT {
     @Test
     void fourWorkersClaimDisjointRowsAndSkipALockedEvent() throws Exception {
         try (var schema = new DockerAuditLab.TestSchema();
-             var first = repository(schema); var second = repository(schema);
-             var third = repository(schema); var fourth = repository(schema);
              var threads = Executors.newFixedThreadPool(4);
-             var lockingSession = schema.sessions().openSession()) {
+             var entityManager = schema.entityManagerFactory().createEntityManager()) {
+            var repository = schema.repository();
             var events = IntStream.range(0, 64)
                     .mapToObj(index -> new AuditRecord(UUID.randomUUID(), Instant.now(), "test", new byte[]{(byte) index}))
                     .toList();
-            first.saveBatch(events);
-            second.saveBatch(events);
+            repository.saveBatch(events);
+            repository.saveBatch(events);
             assertEquals(64, schema.count());
 
             UUID locked = events.getFirst().id();
-            var lock = lockingSession.beginTransaction();
+            var lock = entityManager.getTransaction();
+            lock.begin();
             List<AuditRepository.Claim> claims;
             try {
-                assertNotNull(lockingSession.find(AuditEventEntity.class, locked, LockModeType.PESSIMISTIC_WRITE));
+                assertNotNull(entityManager.find(AuditEventEntity.class, locked, LockModeType.PESSIMISTIC_WRITE));
                 var barrier = new CyclicBarrier(4);
-                var futures = List.of(first, second, third, fourth).stream().map(worker -> threads.submit(() -> {
+                var futures = IntStream.range(0, 4).mapToObj(worker -> threads.submit(() -> {
                     barrier.await(5, TimeUnit.SECONDS);
-                    return worker.claim(16, Duration.ofSeconds(30));
+                    return repository.claim(16, Duration.ofSeconds(30));
                 })).toList();
-                var result = new java.util.ArrayList<AuditRepository.Claim>();
+                var result = new ArrayList<AuditRepository.Claim>();
                 for (var future : futures) {
                     result.add(future.get(8, TimeUnit.SECONDS));
                 }
@@ -68,22 +69,57 @@ class AuditRepositoryIT {
                 lock.rollback();
             }
             for (var claim : claims) {
-                assertEquals(claim.events().size(), first.finish(claim.token(), claim.events().stream()
+                assertEquals(claim.events().size(), repository.finish(claim.token(), claim.events().stream()
                         .map(AuditRecord::id).collect(Collectors.toMap(Function.identity(), id -> ACKNOWLEDGED))));
             }
             assertEquals(1, schema.count());
-            var remaining = second.claim(1, Duration.ofSeconds(30));
+            var expired = repository.claim(1, Duration.ZERO);
+            var remaining = repository.claim(1, Duration.ofSeconds(30));
+            assertEquals(locked, expired.events().getFirst().id());
             assertEquals(locked, remaining.events().getFirst().id());
-            assertEquals(1, third.finish(remaining.token(), java.util.Map.of(locked, ACKNOWLEDGED)));
+            assertEquals(0, repository.finish(expired.token(), Map.of(locked, ACKNOWLEDGED)));
+            assertEquals(0, repository.finish(remaining.token(), Map.of(locked, FAILED)));
+            var pendingRetry = entityManager.find(AuditEventEntity.class, locked);
+            assertNull(pendingRetry.getClaimToken());
+            assertEquals(1, pendingRetry.getFailures());
+            DockerAuditLab.eventually(() -> {
+                var retry = repository.claim(1, Duration.ofSeconds(30));
+                return repository.finish(retry.token(), Map.of(locked, ACKNOWLEDGED)) == 1;
+            }, Duration.ofSeconds(5));
             assertEquals(0, schema.count());
-            System.out.printf("Four Hibernate workers claimed %s rows without overlap and skipped one locked row%n",
+            System.out.printf("Four Spring Data JPA workers claimed %s rows without overlap and skipped one locked row%n",
                     claims.stream().map(claim -> claim.events().size()).toList());
         }
     }
 
-    private static HibernateAuditRepository repository(DockerAuditLab.TestSchema schema) {
-        var settings = new AuditProperties();
-        settings.setDatabaseSchema(schema.name());
-        return new HibernateAuditRepository(schema.dataSource(), settings, new AuditEntityMapperImpl());
+    @Test
+    void retriesAnOverlappingBatchAfterAConcurrentInsertCommits() throws Exception {
+        try (var schema = new DockerAuditLab.TestSchema();
+             var threads = Executors.newSingleThreadExecutor();
+             var entityManager = schema.entityManagerFactory().createEntityManager()) {
+            UUID id = UUID.randomUUID();
+            var original = new AuditRecord(id, Instant.now(), "original", new byte[]{1});
+            var duplicate = new AuditRecord(id, Instant.now(), "duplicate", new byte[]{2});
+            var other = new AuditRecord(UUID.randomUUID(), Instant.now(), "other", new byte[]{3});
+            var transaction = entityManager.getTransaction();
+            transaction.begin();
+            try {
+                entityManager.persist(new AuditEntityMapperImpl().toEntity(original, Instant.now()));
+                entityManager.flush();
+                int backendPid = (Integer) entityManager.createNativeQuery("select pg_backend_pid()").getSingleResult();
+
+                var write = threads.submit(() -> schema.repository().saveBatch(List.of(duplicate, other)));
+                DockerAuditLab.eventually(() -> schema.isBlockingAnotherConnection(backendPid), Duration.ofSeconds(5));
+                transaction.commit();
+                write.get(8, TimeUnit.SECONDS);
+            } finally {
+                if (transaction.isActive()) {
+                    transaction.rollback();
+                }
+            }
+            entityManager.clear();
+            assertEquals(2, schema.count());
+            assertEquals(original.type(), entityManager.find(AuditEventEntity.class, id).getType());
+        }
     }
 }
