@@ -23,6 +23,8 @@ import org.springframework.util.StringUtils;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 @Import(KafkaAuditPublisher.class)
 public class AuditKafkaConfiguration {
@@ -41,6 +43,16 @@ public class AuditKafkaConfiguration {
     @Bean(defaultCandidate = false)
     CircuitBreaker reserveCircuitBreaker() {
         return CircuitBreaker.of("reserve", BREAKER_CONFIG);
+    }
+
+    @Bean(defaultCandidate = false, destroyMethod = "shutdownNow")
+    ExecutorService mainKafkaExecutor() {
+        return Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("audit-kafka-main-", 0).factory());
+    }
+
+    @Bean(defaultCandidate = false, destroyMethod = "shutdownNow")
+    ExecutorService reserveKafkaExecutor() {
+        return Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("audit-kafka-reserve-", 0).factory());
     }
 
     @Bean(defaultCandidate = false)

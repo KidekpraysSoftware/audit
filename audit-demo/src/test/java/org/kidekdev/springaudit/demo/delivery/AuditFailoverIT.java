@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 
@@ -45,6 +46,12 @@ class AuditFailoverIT {
             var reserveTemplate = app.getBean("reserveKafkaTemplate", KafkaTemplate.class);
             var mainBreaker = app.getBean("mainCircuitBreaker", CircuitBreaker.class);
             var reserveBreaker = app.getBean("reserveCircuitBreaker", CircuitBreaker.class);
+            var mainExecutor = app.getBean("mainKafkaExecutor", ExecutorService.class);
+            var reserveExecutor = app.getBean("reserveKafkaExecutor", ExecutorService.class);
+            assertNotSame(mainExecutor, reserveExecutor);
+            for (var executor : List.of(mainExecutor, reserveExecutor)) {
+                assertTrue(executor.submit(() -> Thread.currentThread().isVirtual()).get(5, TimeUnit.SECONDS));
+            }
             assertNotSame(mainTemplate.getProducerFactory(), reserveTemplate.getProducerFactory());
             assertNotSame(mainBreaker, reserveBreaker);
             assertSame(app.getBean("kafkaTemplate"), app.getBean(KafkaTemplate.class));

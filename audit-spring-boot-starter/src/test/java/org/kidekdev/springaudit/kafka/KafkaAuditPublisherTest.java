@@ -19,6 +19,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
@@ -31,6 +33,8 @@ class KafkaAuditPublisherTest {
     private final CircuitBreaker mainBreaker = CircuitBreaker.of("test-main",
             CircuitBreakerConfig.custom().minimumNumberOfCalls(4).build());
     private final CircuitBreaker reserveBreaker = CircuitBreaker.ofDefaults("test-reserve");
+    private final ExecutorService mainCalls = Executors.newVirtualThreadPerTaskExecutor();
+    private final ExecutorService reserveCalls = Executors.newVirtualThreadPerTaskExecutor();
     private final List<TestKafkaProducerFactory> factories = new ArrayList<>();
     private final UUID id = UUID.randomUUID();
     private final JsonNode payload = JsonNodeFactory.instance.objectNode().put("serviceName", "согласия");
@@ -111,18 +115,20 @@ class KafkaAuditPublisherTest {
     void usesBothTemplatesForTheRecoveryTimeout() {
         var publisher = new KafkaAuditPublisher(
                 template(main, "main-audit", 700, 2_000),
-                template(reserve, "reserve-audit", 900, 3_000), mainBreaker, reserveBreaker);
+                template(reserve, "reserve-audit", 900, 3_000), mainBreaker, reserveBreaker, mainCalls, reserveCalls);
         try {
             assertEquals(Duration.ofMillis(7_600), publisher.recoveryTimeout());
         } finally {
             publisher.close(Duration.ZERO);
         }
+        assertTrue(mainCalls.isShutdown());
+        assertTrue(reserveCalls.isShutdown());
     }
 
     private KafkaAuditPublisher publisher() {
         return new KafkaAuditPublisher(
                 template(main, "main-audit", 1_000, 8_000),
-                template(reserve, "reserve-audit", 1_000, 8_000), mainBreaker, reserveBreaker);
+                template(reserve, "reserve-audit", 1_000, 8_000), mainBreaker, reserveBreaker, mainCalls, reserveCalls);
     }
 
     private KafkaTemplate<String, JsonNode> template(MockProducer<String, JsonNode> producer, String topic,

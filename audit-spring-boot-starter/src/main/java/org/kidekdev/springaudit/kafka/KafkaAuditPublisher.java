@@ -16,7 +16,6 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -35,20 +34,22 @@ public final class KafkaAuditPublisher implements AuditPublisher {
     private final Semaphore mainRecoverySlots = new Semaphore(RECOVERY_LIMIT);
     private final Semaphore reserveLiveSlots = new Semaphore(LIVE_LIMIT);
     private final Semaphore reserveRecoverySlots = new Semaphore(RECOVERY_LIMIT);
-    private final ExecutorService mainCalls = Executors.newThreadPerTaskExecutor(
-            Thread.ofVirtual().name("audit-kafka-main-", 0).factory());
-    private final ExecutorService reserveCalls = Executors.newThreadPerTaskExecutor(
-            Thread.ofVirtual().name("audit-kafka-reserve-", 0).factory());
+    private final ExecutorService mainCalls;
+    private final ExecutorService reserveCalls;
     private volatile boolean closing;
 
     public KafkaAuditPublisher(@Qualifier("mainKafkaTemplate") KafkaTemplate<String, JsonNode> mainKafkaTemplate,
                                @Qualifier("reserveKafkaTemplate") KafkaTemplate<String, JsonNode> reserveKafkaTemplate,
                                @Qualifier("mainCircuitBreaker") CircuitBreaker mainBreaker,
-                               @Qualifier("reserveCircuitBreaker") CircuitBreaker reserveBreaker) {
+                               @Qualifier("reserveCircuitBreaker") CircuitBreaker reserveBreaker,
+                               @Qualifier("mainKafkaExecutor") ExecutorService mainCalls,
+                               @Qualifier("reserveKafkaExecutor") ExecutorService reserveCalls) {
         this.mainKafkaTemplate = mainKafkaTemplate;
         this.reserveKafkaTemplate = reserveKafkaTemplate;
         this.mainBreaker = mainBreaker;
         this.reserveBreaker = reserveBreaker;
+        this.mainCalls = mainCalls;
+        this.reserveCalls = reserveCalls;
         recoveryTimeout = Duration.ofMillis(sendBudgetMillis(mainKafkaTemplate) + sendBudgetMillis(reserveKafkaTemplate) + 1_000);
     }
 
