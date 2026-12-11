@@ -3,8 +3,9 @@ package org.kidekdev.springaudit.demo.persistence;
 import jakarta.persistence.LockModeType;
 import org.junit.jupiter.api.Test;
 import org.kidekdev.springaudit.delivery.AuditRecord;
-import org.kidekdev.springaudit.delivery.AuditRepository;
+import org.kidekdev.springaudit.delivery.Claim;
 import org.kidekdev.springaudit.demo.support.DockerAuditLab;
+import org.kidekdev.springaudit.demo.support.TestSchema;
 import org.kidekdev.springaudit.persistence.AuditEntityMapperImpl;
 import org.kidekdev.springaudit.persistence.AuditEventEntity;
 
@@ -23,13 +24,13 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.kidekdev.springaudit.delivery.AuditRepository.Delivery.ACKNOWLEDGED;
-import static org.kidekdev.springaudit.delivery.AuditRepository.Delivery.FAILED;
+import static org.kidekdev.springaudit.delivery.Delivery.ACKNOWLEDGED;
+import static org.kidekdev.springaudit.delivery.Delivery.FAILED;
 
 class AuditRepositoryIT {
     @Test
     void fourWorkersClaimDisjointRowsAndSkipALockedEvent() throws Exception {
-        try (var schema = new DockerAuditLab.TestSchema();
+        try (var schema = new TestSchema();
              var threads = Executors.newFixedThreadPool(4);
              var entityManager = schema.entityManagerFactory().createEntityManager()) {
             var repository = schema.repository();
@@ -43,7 +44,7 @@ class AuditRepositoryIT {
             UUID locked = events.getFirst().id();
             var lock = entityManager.getTransaction();
             lock.begin();
-            List<AuditRepository.Claim> claims;
+            List<Claim> claims;
             try {
                 assertNotNull(entityManager.find(AuditEventEntity.class, locked, LockModeType.PESSIMISTIC_WRITE));
                 var barrier = new CyclicBarrier(4);
@@ -51,7 +52,7 @@ class AuditRepositoryIT {
                     barrier.await(5, TimeUnit.SECONDS);
                     return repository.claim(16, Duration.ofSeconds(30));
                 })).toList();
-                var result = new ArrayList<AuditRepository.Claim>();
+                var result = new ArrayList<Claim>();
                 for (var future : futures) {
                     result.add(future.get(8, TimeUnit.SECONDS));
                 }
@@ -94,7 +95,7 @@ class AuditRepositoryIT {
 
     @Test
     void retriesAnOverlappingBatchAfterAConcurrentInsertCommits() throws Exception {
-        try (var schema = new DockerAuditLab.TestSchema();
+        try (var schema = new TestSchema();
              var threads = Executors.newSingleThreadExecutor();
              var entityManager = schema.entityManagerFactory().createEntityManager()) {
             UUID id = UUID.randomUUID();

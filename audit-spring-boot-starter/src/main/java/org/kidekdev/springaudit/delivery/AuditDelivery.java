@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.LongAdder;
 
-import static org.kidekdev.springaudit.delivery.AuditPublisher.Lane.LIVE;
+import static org.kidekdev.springaudit.delivery.Lane.LIVE;
 
 public final class AuditDelivery implements AuditService, AutoCloseable {
     private static final System.Logger LOG = System.getLogger(AuditDelivery.class.getName());
@@ -288,8 +288,5 @@ public final class AuditDelivery implements AuditService, AutoCloseable {
             pending.clear();
             backup.clear();
         }
-    }
-
-    private record Pending(AuditEvent event, CompletableFuture<Void> receipt) {
     }
 }

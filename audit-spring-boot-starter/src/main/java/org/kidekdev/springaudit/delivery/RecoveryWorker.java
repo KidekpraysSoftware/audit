@@ -10,8 +10,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.IntConsumer;
 
-import static org.kidekdev.springaudit.delivery.AuditPublisher.Lane.RECOVERY;
-import static org.kidekdev.springaudit.delivery.AuditRepository.Delivery;
+import static org.kidekdev.springaudit.delivery.Lane.RECOVERY;
 
 final class RecoveryWorker implements AutoCloseable {
     private static final System.Logger LOG = System.getLogger(RecoveryWorker.class.getName());

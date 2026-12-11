@@ -9,7 +9,6 @@ import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import lombok.AccessLevel;
-import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.springframework.data.domain.Persistable;
@@ -52,8 +51,7 @@ public class AuditEventEntity implements Persistable<UUID> {
     @Getter(AccessLevel.NONE)
     private boolean persisted;
 
-    @Builder
-    AuditEventEntity(UUID id, Instant occurredAt, String type, byte[] payload, Instant queuedAt) {
+    public AuditEventEntity(UUID id, Instant occurredAt, String type, byte[] payload, Instant queuedAt) {
         this.id = id;
         this.occurredAt = occurredAt;
         this.type = type;

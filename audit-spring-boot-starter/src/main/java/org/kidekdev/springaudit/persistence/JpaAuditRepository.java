@@ -2,6 +2,8 @@ package org.kidekdev.springaudit.persistence;
 
 import org.kidekdev.springaudit.delivery.AuditRecord;
 import org.kidekdev.springaudit.delivery.AuditRepository;
+import org.kidekdev.springaudit.delivery.Claim;
+import org.kidekdev.springaudit.delivery.Delivery;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Limit;

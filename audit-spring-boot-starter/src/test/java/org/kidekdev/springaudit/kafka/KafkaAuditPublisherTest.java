@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.kidekdev.springaudit.delivery.AuditPublisher.Lane.LIVE;
+import static org.kidekdev.springaudit.delivery.Lane.LIVE;
 
 class KafkaAuditPublisherTest {
     private final MockProducer<String, byte[]> main = producer();

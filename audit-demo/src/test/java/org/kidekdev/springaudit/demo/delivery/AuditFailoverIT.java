@@ -5,6 +5,7 @@ import org.kidekdev.springaudit.api.AuditService;
 import org.kidekdev.springaudit.demo.AuditDemoApplication;
 import org.kidekdev.springaudit.demo.consent.CreateConsentEvent;
 import org.kidekdev.springaudit.demo.support.DockerAuditLab;
+import org.kidekdev.springaudit.demo.support.TestSchema;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 
@@ -26,7 +27,7 @@ class AuditFailoverIT {
     @Test
     void deliversToReserveAndRecoversPostgresBacklogWithTheSameUuids() throws Exception {
         String topic = DockerAuditLab.topic();
-        try (var schema = new DockerAuditLab.TestSchema();
+        try (var schema = new TestSchema();
              var app = new SpringApplicationBuilder(AuditDemoApplication.class).web(WebApplicationType.NONE).run(
                      "--audit.database-schema=" + schema.name(), "--audit.schema-action=validate",
                      "--audit.topic=" + topic, "--audit.kafka-delivery-timeout=2s")) {
