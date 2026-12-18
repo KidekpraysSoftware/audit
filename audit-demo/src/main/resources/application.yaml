@@ -28,6 +28,7 @@ spring:
 
 audit:
   enabled: true
+  ingress-poll-interval: 1s
   main-kafka:
     bootstrap-servers: 127.0.0.1:39093
     template:

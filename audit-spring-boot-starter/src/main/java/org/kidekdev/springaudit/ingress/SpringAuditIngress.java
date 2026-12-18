@@ -19,9 +19,9 @@ public final class SpringAuditIngress<T> {
         this.payloadType = payloadType;
     }
 
-    public PollingConsumer consumer(Consumer<T> dispatch) {
+    public PollingConsumer consumer(Consumer<T> dispatch, Duration pollInterval) {
         var endpoint = new PollingConsumer(channel, message -> dispatch.accept(payload(message)));
-        endpoint.setTrigger(new PeriodicTrigger(Duration.ofMillis(1)));
+        endpoint.setTrigger(new PeriodicTrigger(pollInterval));
         endpoint.setMaxMessagesPerPoll(64);
         endpoint.setReceiveTimeout(0);
         return endpoint;

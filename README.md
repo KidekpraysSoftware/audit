@@ -17,7 +17,7 @@
 ```powershell
 docker compose up -d --wait postgres kafka-main kafka-reserve
 mvn package
-java -jar audit-demo/target/audit-demo-0.14.0-SNAPSHOT.jar
+java -jar audit-demo/target/audit-demo-0.15.0-SNAPSHOT.jar
 ```
 
 ```powershell
@@ -31,7 +31,7 @@ HTTP `202` возвращается после Kafka ACK или коммита P
 ```powershell
 docker compose up -d --wait kafka-main kafka-reserve kafka-backup
 mvn package
-java -jar audit-demo/target/audit-demo-0.14.0-SNAPSHOT.jar --audit.backup-mode=kafka
+java -jar audit-demo/target/audit-demo-0.15.0-SNAPSHOT.jar --audit.backup-mode=kafka
 ```
 
 Для четырёх Docker-реплик сначала запустите одну с обновлением схемы. Следующий запуск проверяет уже созданную схему.
@@ -46,7 +46,7 @@ docker compose port --index 1 audit 18080
 
 ## Подключение к микросервису
 
-Установите артефакт в локальный Maven-репозиторий командой `mvn install`. Подключите зависимость `org.kidekdev:audit-spring-boot-starter:0.14.0-SNAPSHOT`. В режиме `db` нужен драйвер PostgreSQL. Стартер использует `DataSource` приложения и создаёт отдельную единицу персистентности JPA для `AuditEventEntity`. Если в приложении несколько источников данных, Spring использует `@Primary`.
+Установите артефакт в локальный Maven-репозиторий командой `mvn install`. Подключите зависимость `org.kidekdev:audit-spring-boot-starter:0.15.0-SNAPSHOT`. В режиме `db` нужен драйвер PostgreSQL. Стартер использует `DataSource` приложения и создаёт отдельную единицу персистентности JPA для `AuditEventEntity`. Если в приложении несколько источников данных, Spring использует `@Primary`.
 
 ```yaml
 audit:
@@ -101,6 +101,7 @@ CompletionStage<Void> receipt = auditService.audit(event);
 
 ## Доставка и настройки
 
+- Диспетчер опрашивает входную очередь раз в секунду и обрабатывает до 64 записей за опрос. Интервал задаётся через `audit.ingress-poll-interval`.
 - Main получает событие первым. При ошибке отправки сервис пробует Reserve с тем же UUID. Если попытка в Reserve не удалась или слоты отправки Main насыщены, диспетчер передаёт событие в резервное хранилище выбранного режима.
 - При 300 событиях во входной очереди диспетчер передаёт накопившийся снимок фоновому потоку записи. По умолчанию экземпляр принимает до 1 024 неподтверждённых событий, а писатель сохраняет пачки до 128 событий. Настройки доступны как `audit.ingress-flush-threshold`, `audit.capacity` и `audit.batch-size`. Порог 0 отключает сброс по длине очереди.
 - `audit.main-kafka`, `audit.reserve-kafka` и `audit.backup-kafka` используют формат `KafkaProperties` Spring Boot. В каждом кластере `max.block.ms` и `delivery.timeout.ms` по умолчанию равны 1000 и 8000 миллисекундам. Настраивайте их через `producer.properties`. Параметры подключения и безопасности задаются в `bootstrap-servers`, `security`, `ssl` и `properties`. [Свойства Kafka в Spring Boot](https://docs.spring.io/spring-boot/3.5/appendix/application-properties/)

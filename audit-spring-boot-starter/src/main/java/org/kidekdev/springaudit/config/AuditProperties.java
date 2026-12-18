@@ -28,6 +28,7 @@ public class AuditProperties {
     private int capacity = 1_024;
     private int batchSize = 128;
     private int ingressFlushThreshold = 300;
+    private Duration ingressPollInterval = Duration.ofSeconds(1);
     private Duration lease = Duration.ofSeconds(30);
     private Duration shutdownTimeout = Duration.ofSeconds(30);
     private String databaseSchema = "public";
@@ -40,6 +41,9 @@ public class AuditProperties {
         }
         if (shutdownTimeout.toMillis() < 1) {
             throw new IllegalArgumentException("Invalid audit shutdown timeout");
+        }
+        if (ingressPollInterval.toMillis() < 1) {
+            throw new IllegalArgumentException("audit.ingress-poll-interval must be at least 1ms");
         }
     }
 

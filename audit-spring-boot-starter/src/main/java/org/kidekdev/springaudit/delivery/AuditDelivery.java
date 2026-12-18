@@ -88,7 +88,7 @@ public final class AuditDelivery implements AuditService, AutoCloseable {
     }
 
     public PollingConsumer ingressConsumer() {
-        return ingress.consumer(this::dispatch);
+        return ingress.consumer(this::dispatch, config.getIngressPollInterval());
     }
 
     @Override
