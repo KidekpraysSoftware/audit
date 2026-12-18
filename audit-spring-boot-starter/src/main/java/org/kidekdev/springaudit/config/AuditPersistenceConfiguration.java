@@ -23,7 +23,7 @@ import java.util.Map;
 public class AuditPersistenceConfiguration {
     @Bean(defaultCandidate = false)
     LocalContainerEntityManagerFactoryBean auditEntityManagerFactory(DataSource dataSource, AuditProperties settings) {
-        settings.validate();
+        settings.validateDatabase();
         var factory = new LocalContainerEntityManagerFactoryBean();
         factory.setDataSource(dataSource);
         factory.setPersistenceUnitName("audit");

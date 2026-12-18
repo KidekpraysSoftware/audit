@@ -2,8 +2,8 @@ package org.kidekdev.springaudit.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import org.kidekdev.springaudit.delivery.AuditBackupService;
 import org.kidekdev.springaudit.delivery.AuditDelivery;
-import org.kidekdev.springaudit.delivery.AuditRepository;
 import org.kidekdev.springaudit.kafka.KafkaAuditPublisher;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -23,20 +23,21 @@ import org.springframework.integration.endpoint.PollingConsumer;
         IntegrationAutoConfiguration.class, KafkaAutoConfiguration.class})
 @ConditionalOnProperty(prefix = "audit", name = "enabled", havingValue = "true")
 @EnableConfigurationProperties(AuditProperties.class)
-@Import({AuditPersistenceConfiguration.class, AuditKafkaConfiguration.class})
+@Import({AuditKafkaConfiguration.class, AuditDatabaseBackupConfiguration.class, AuditKafkaBackupConfiguration.class})
 public class AuditAutoConfiguration {
     @Bean
     QueueChannel auditIngressChannel(AuditProperties settings) {
+        settings.validate();
         return new QueueChannel(settings.getCapacity());
     }
 
     @Bean(destroyMethod = "")
-    AuditDelivery auditService(AuditProperties settings, AuditRepository repository,
+    AuditDelivery auditService(AuditProperties settings, AuditBackupService backupService,
                                @Qualifier("auditIngressChannel") QueueChannel ingress, ObjectMapper json,
                                KafkaAuditPublisher publisher,
                                @Value("${spring.application.name:application}") String serviceName) {
         var auditJson = json.copy().disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-        return new AuditDelivery(settings, repository, publisher, ingress, auditJson, serviceName);
+        return new AuditDelivery(settings, backupService, publisher, ingress, auditJson, serviceName);
     }
 
     @Bean

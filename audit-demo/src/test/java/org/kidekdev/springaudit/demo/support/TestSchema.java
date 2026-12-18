@@ -14,7 +14,8 @@ import java.util.Map;
 import java.util.UUID;
 
 public final class TestSchema implements AutoCloseable {
-    private static final String JDBC = "jdbc:postgresql://127.0.0.1:35432/audit";
+    public static final String JDBC = "jdbc:postgresql://127.0.0.1:"
+            + System.getenv().getOrDefault("AUDIT_POSTGRES_PORT", "35432") + "/audit";
 
     private final String name = "audit_it_" + UUID.randomUUID().toString().replace("-", "");
     private final DataSource dataSource = new DriverManagerDataSource(JDBC, "audit", "audit-local");

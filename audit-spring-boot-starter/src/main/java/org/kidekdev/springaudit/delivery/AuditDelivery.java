@@ -17,11 +17,13 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -39,16 +41,16 @@ public final class AuditDelivery implements AuditService, AutoCloseable {
     private static final int MAX_MESSAGE_BYTES = 64 * 1024;
 
     private final AuditProperties config;
-    private final AuditRepository repository;
+    private final AuditBackupService backupService;
     private final AuditPublisher publisher;
+    private final boolean kafkaBackup;
     private final ObjectMapper json;
     private final String serviceName;
     private final SpringAuditIngress<Pending> ingress;
-    private final RecoveryWorker recovery;
     private final ArrayBlockingQueue<Pending> backup;
     private final Future<?> writerTask;
     private final ExecutorService writer = Executors.newSingleThreadExecutor(
-            Thread.ofPlatform().daemon().name("audit-db-writer").factory());
+            Thread.ofPlatform().daemon().name("audit-backup-writer").factory());
     private final ExecutorService completions = Executors.newVirtualThreadPerTaskExecutor();
     private final Object admission = new Object();
     private final Set<Pending> pending = new HashSet<>();
@@ -58,6 +60,8 @@ public final class AuditDelivery implements AuditService, AutoCloseable {
     private final LongAdder kafkaFailures = new LongAdder();
     private final LongAdder databaseFailures = new LongAdder();
     private final LongAdder databaseBatches = new LongAdder();
+    private final LongAdder backupKafkaAccepted = new LongAdder();
+    private final LongAdder backupKafkaFailures = new LongAdder();
     private final LongAdder recovered = new LongAdder();
     private volatile boolean accepting = true;
     private volatile boolean flushing;
@@ -65,16 +69,22 @@ public final class AuditDelivery implements AuditService, AutoCloseable {
 
     public AuditDelivery(AuditProperties config, AuditRepository repository, AuditPublisher publisher,
                          QueueChannel channel, ObjectMapper json, String serviceName) {
+        this(config, new DatabaseAuditBackupService(repository, publisher, json, config.getLease()),
+                publisher, channel, json, serviceName);
+    }
+
+    public AuditDelivery(AuditProperties config, AuditBackupService backupService, AuditPublisher publisher,
+                         QueueChannel channel, ObjectMapper json, String serviceName) {
         this.config = config;
-        this.repository = repository;
+        this.backupService = backupService;
         this.publisher = publisher;
+        kafkaBackup = config.getBackupMode() == AuditProperties.BackupMode.KAFKA;
         this.json = json;
         this.serviceName = serviceName;
         backup = new ArrayBlockingQueue<>(config.getCapacity());
         ingress = new SpringAuditIngress<>(channel, Pending.class);
-        recovery = new RecoveryWorker(repository, publisher, json, config.getLease(), recovered::add);
+        backupService.startRecovery(recovered::add);
         writerTask = writer.submit(this::writeBackup);
-        recovery.start();
     }
 
     public PollingConsumer ingressConsumer() {
@@ -124,7 +134,7 @@ public final class AuditDelivery implements AuditService, AutoCloseable {
         synchronized (admission) {
             return new AuditStats(kafkaAcknowledged.sum(), databaseAccepted.sum(), rejected.sum(),
                     kafkaFailures.sum(), databaseFailures.sum(), databaseBatches.sum(), recovered.sum(),
-                    pending.size(), publisher.inFlight());
+                    pending.size(), publisher.inFlight(), backupKafkaAccepted.sum(), backupKafkaFailures.sum());
         }
     }
 
@@ -148,7 +158,7 @@ public final class AuditDelivery implements AuditService, AutoCloseable {
             return;
         }
         try {
-            var send = publisher.send(entry.id(), entry.payload(), LIVE);
+            var send = backupService.sendToAudit(entry.id(), entry.payload(), LIVE);
             if (send.isEmpty()) {
                 backup.add(entry);
                 return;
@@ -217,30 +227,66 @@ public final class AuditDelivery implements AuditService, AutoCloseable {
         }
     }
 
-    private boolean persist(List<Pending> batch) {
+    private boolean persist(List<Pending> batch) throws InterruptedException {
         var messages = new LinkedHashMap<UUID, JsonNode>();
         for (Pending entry : batch) {
             messages.putIfAbsent(entry.id(), entry.payload());
         }
+        Map<UUID, CompletableFuture<Void>> results;
         try {
-            repository.saveBatch(messages);
+            results = backupService.saveFailed(messages);
         } catch (RuntimeException e) {
+            if (kafkaBackup) {
+                batch.forEach(entry -> failKafkaBackup(entry, e));
+                return true;
+            }
             databaseFailures.increment();
             LOG.log(System.Logger.Level.DEBUG, "Audit backup write failed: {0}", e.getClass().getSimpleName());
             return false;
         }
-        databaseBatches.increment();
-        for (Pending entry : batch) {
-            acknowledge(entry, databaseAccepted);
+        if (kafkaBackup) {
+            awaitKafkaBackup(batch, results);
+        } else {
+            databaseBatches.increment();
+            batch.forEach(entry -> acknowledge(entry, databaseAccepted));
         }
         return true;
+    }
+
+    private void awaitKafkaBackup(List<Pending> batch, Map<UUID, CompletableFuture<Void>> results)
+            throws InterruptedException {
+        var writes = batch.stream().map(entry -> results.get(entry.id()).handle((ignored, error) -> {
+            if (error == null) {
+                acknowledge(entry, backupKafkaAccepted);
+            } else {
+                failKafkaBackup(entry, error);
+            }
+            return null;
+        })).toArray(CompletableFuture<?>[]::new);
+        try {
+            CompletableFuture.allOf(writes).get();
+        } catch (ExecutionException e) {
+            throw new IllegalStateException("Could not complete the Kafka backup results", e.getCause());
+        }
+    }
+
+    private void failKafkaBackup(Pending entry, Throwable error) {
+        synchronized (admission) {
+            if (pending.remove(entry)) {
+                backupKafkaFailures.increment();
+                Throwable cause = error instanceof CompletionException && error.getCause() != null ? error.getCause() : error;
+                var failure = new IllegalStateException("Audit message could not be saved to backup Kafka: " + entry.id(), cause);
+                LOG.log(System.Logger.Level.ERROR, "{0} ({1})", failure.getMessage(), cause.getClass().getSimpleName());
+                completions.execute(() -> entry.receipt().completeExceptionally(failure));
+            }
+        }
     }
 
     private void acknowledge(Pending entry, LongAdder counter) {
         synchronized (admission) {
             if (pending.remove(entry)) {
                 counter.increment();
-                // Client continuations do not run on the Kafka callback or the database writer.
+                // Client continuations run separately from Kafka callbacks and the backup writer.
                 completions.execute(() -> entry.receipt().complete(null));
             }
         }
@@ -263,7 +309,7 @@ public final class AuditDelivery implements AuditService, AutoCloseable {
         flushDeadline = deadline - Math.min(Duration.ofSeconds(2).toNanos(), budget / 10);
         boolean interrupted = false;
         try {
-            recovery.close();
+            backupService.stopRecovery();
             ingress.clear();
             while (publisher.inFlight() > 0 && System.nanoTime() - waitForKafka < 0) {
                 Thread.sleep(10);
@@ -277,7 +323,7 @@ public final class AuditDelivery implements AuditService, AutoCloseable {
                 publisher.close(Duration.ofNanos(Math.max(0, deadline - System.nanoTime())));
             } finally {
                 try {
-                    recovery.awaitTermination(Duration.ofNanos(Math.max(0, deadline - System.nanoTime())));
+                    backupService.awaitRecovery(Duration.ofNanos(Math.max(0, deadline - System.nanoTime())));
                 } catch (InterruptedException e) {
                     interrupted = true;
                 }

@@ -5,7 +5,9 @@ import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.junit.jupiter.api.Test;
 import org.kidekdev.springaudit.api.AuditService;
+import org.kidekdev.springaudit.delivery.AuditBackupService;
 import org.kidekdev.springaudit.delivery.AuditRepository;
+import org.kidekdev.springaudit.delivery.DatabaseAuditBackupService;
 import org.kidekdev.springaudit.demo.AuditDemoApplication;
 import org.kidekdev.springaudit.demo.consent.CreateConsentEvent;
 import org.kidekdev.springaudit.demo.support.DockerAuditLab;
@@ -39,6 +41,9 @@ class AuditFailoverIT {
         String topic = DockerAuditLab.topic();
         try (var schema = new TestSchema();
              var app = new SpringApplicationBuilder(AuditDemoApplication.class).web(WebApplicationType.NONE).run(
+                     "--spring.datasource.url=" + TestSchema.JDBC,
+                     "--audit.main-kafka.bootstrap-servers=" + MAIN,
+                     "--audit.reserve-kafka.bootstrap-servers=" + RESERVE,
                      "--audit.database-schema=" + schema.name(), "--audit.schema-action=validate",
                      "--audit.main-kafka.template.default-topic=" + topic,
                      "--audit.reserve-kafka.template.default-topic=" + topic,
@@ -47,6 +52,8 @@ class AuditFailoverIT {
                      "--audit.reserve-kafka.producer.properties[max.block.ms]=900",
                      "--audit.main-kafka.producer.properties[delivery.timeout.ms]=2000",
                      "--audit.reserve-kafka.producer.properties[delivery.timeout.ms]=3000")) {
+            assertInstanceOf(DatabaseAuditBackupService.class, app.getBean(AuditBackupService.class));
+            assertFalse(app.containsBean("backupKafkaConsumer"));
             var mainTemplate = app.getBean("mainKafkaTemplate", KafkaTemplate.class);
             var reserveTemplate = app.getBean("reserveKafkaTemplate", KafkaTemplate.class);
             var mainBreaker = app.getBean("mainCircuitBreaker", CircuitBreaker.class);

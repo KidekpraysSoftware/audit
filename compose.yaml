@@ -9,6 +9,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/audit
       AUDIT_MAINKAFKA_BOOTSTRAPSERVERS: kafka-main:9094
       AUDIT_RESERVEKAFKA_BOOTSTRAPSERVERS: kafka-reserve:9094
+      AUDIT_BACKUPKAFKA_BOOTSTRAPSERVERS: kafka-backup:9094
+      AUDIT_BACKUPMODE: '${AUDIT_BACKUP_MODE:-db}'
       AUDIT_SCHEMA_ACTION: '${AUDIT_SCHEMA_ACTION:-validate}'
       AUDIT_MAINKAFKA_TEMPLATE_DEFAULTTOPIC: '${AUDIT_MAINKAFKA_TEMPLATE_DEFAULTTOPIC:-audit}'
       AUDIT_RESERVEKAFKA_TEMPLATE_DEFAULTTOPIC: '${AUDIT_RESERVEKAFKA_TEMPLATE_DEFAULTTOPIC:-audit}'
@@ -32,7 +34,7 @@ services:
       POSTGRES_USER: audit
       POSTGRES_PASSWORD: audit-local
     ports:
-      - '127.0.0.1:35432:5432'
+      - '127.0.0.1:${AUDIT_POSTGRES_PORT:-35432}:5432'
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -44,13 +46,13 @@ services:
   kafka-main:
     image: apache/kafka:4.3.2
     ports:
-      - '127.0.0.1:39093:9092'
+      - '127.0.0.1:${AUDIT_MAIN_KAFKA_PORT:-39093}:9092'
     environment: &kafka-env
       CLUSTER_ID: YKoetgTHR5mHu4j_PKe2aw
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_LISTENERS: HOST://:9092,CONTROLLER://:9093,INTERNAL://:9094
-      KAFKA_ADVERTISED_LISTENERS: HOST://127.0.0.1:39093,INTERNAL://kafka-main:9094
+      KAFKA_ADVERTISED_LISTENERS: HOST://127.0.0.1:${AUDIT_MAIN_KAFKA_PORT:-39093},INTERNAL://kafka-main:9094
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: HOST:PLAINTEXT,CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
@@ -72,21 +74,35 @@ services:
   kafka-reserve:
     image: apache/kafka:4.3.2
     ports:
-      - '127.0.0.1:49093:9092'
+      - '127.0.0.1:${AUDIT_RESERVE_KAFKA_PORT:-49093}:9092'
     environment:
       <<: *kafka-env
       CLUSTER_ID: npPiJ5KfQ3WKA5pzPrAt9g
-      KAFKA_ADVERTISED_LISTENERS: HOST://127.0.0.1:49093,INTERNAL://kafka-reserve:9094
+      KAFKA_ADVERTISED_LISTENERS: HOST://127.0.0.1:${AUDIT_RESERVE_KAFKA_PORT:-49093},INTERNAL://kafka-reserve:9094
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-reserve:9093
     volumes:
       - reserve-kraft-data:/var/lib/kafka/data
-    healthcheck:
+    healthcheck: &kafka-healthcheck
       test: ['CMD', '/opt/kafka/bin/kafka-topics.sh', '--bootstrap-server', 'localhost:9094', '--list']
       interval: 15s
       timeout: 10s
       retries: 20
 
+  kafka-backup:
+    image: apache/kafka:4.3.2
+    ports:
+      - '127.0.0.1:${AUDIT_BACKUP_KAFKA_PORT:-59093}:9092'
+    environment:
+      <<: *kafka-env
+      CLUSTER_ID: 9v8DspL3TvGz0BTiYKvcPQ
+      KAFKA_ADVERTISED_LISTENERS: HOST://127.0.0.1:${AUDIT_BACKUP_KAFKA_PORT:-59093},INTERNAL://kafka-backup:9094
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-backup:9093
+    volumes:
+      - backup-kraft-data:/var/lib/kafka/data
+    healthcheck: *kafka-healthcheck
+
 volumes:
   postgres-data:
   main-data:
   reserve-kraft-data:
+  backup-kraft-data:

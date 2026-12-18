@@ -15,11 +15,17 @@ import java.util.Set;
 @Setter
 @ConfigurationProperties("audit")
 public class AuditProperties {
+    public enum BackupMode { DB, KAFKA }
+
     private boolean enabled;
+    private BackupMode backupMode = BackupMode.DB;
     @NestedConfigurationProperty
     private final KafkaProperties mainKafka = kafkaProperties();
     @NestedConfigurationProperty
     private final KafkaProperties reserveKafka = kafkaProperties();
+    @NestedConfigurationProperty
+    private final KafkaProperties backupKafka = backupKafkaProperties();
+    private Duration backupKafkaPause = Duration.ofSeconds(10);
     private int capacity = 1_024;
     private int batchSize = 128;
     private int ingressFlushThreshold = 300;
@@ -33,13 +39,23 @@ public class AuditProperties {
         if (capacity < 1 || batchSize < 1 || ingressFlushThreshold < 0 || ingressFlushThreshold > capacity) {
             throw new IllegalArgumentException("Invalid audit capacity, batch size or ingress flush threshold");
         }
-        if (lease.compareTo(Duration.ofSeconds(20)) < 0 || shutdownTimeout.toMillis() < 1) {
-            throw new IllegalArgumentException("Invalid audit lease or shutdown timeout");
+        if (shutdownTimeout.toMillis() < 1) {
+            throw new IllegalArgumentException("Invalid audit shutdown timeout");
         }
+    }
+
+    void validateDatabase() {
         if (!StringUtils.hasText(databaseSchema) || !Set.of("validate", "update", "none").contains(schemaAction)
-                || jdbcBatchSize < 1) {
+                || jdbcBatchSize < 1 || lease.compareTo(Duration.ofSeconds(20)) < 0) {
             throw new IllegalArgumentException("Invalid audit database settings");
         }
+    }
+
+    private static KafkaProperties backupKafkaProperties() {
+        var properties = kafkaProperties();
+        properties.getTemplate().setDefaultTopic("audit-backup");
+        properties.getConsumer().setGroupId("audit-backup");
+        return properties;
     }
 
     private static KafkaProperties kafkaProperties() {

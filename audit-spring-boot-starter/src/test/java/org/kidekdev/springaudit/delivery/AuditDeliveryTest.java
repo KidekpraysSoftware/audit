@@ -1,14 +1,19 @@
 package org.kidekdev.springaudit.delivery;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.junit.jupiter.api.Test;
 import org.kidekdev.springaudit.api.AuditEvent;
 import org.kidekdev.springaudit.api.AuditService;
 import org.kidekdev.springaudit.config.AuditProperties;
+import org.kidekdev.springaudit.kafka.KafkaAuditBackupService;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.integration.channel.QueueChannel;
 import org.springframework.integration.endpoint.PollingConsumer;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.listener.KafkaMessageListenerContainer;
+import org.springframework.kafka.support.SendResult;
 
 import java.time.Duration;
 import java.util.Set;
@@ -16,10 +21,13 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 class AuditDeliveryTest {
     @Test
@@ -75,14 +83,71 @@ class AuditDeliveryTest {
         assertEquals(Set.of(event.id()), db.ids);
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void kafkaBackupPersistsPressureFlushAndUnconfirmedShutdownMessage() throws Exception {
+        var config = new AuditProperties();
+        config.setBackupMode(AuditProperties.BackupMode.KAFKA);
+        config.setIngressFlushThreshold(2);
+        config.setShutdownTimeout(Duration.ofSeconds(2));
+        var json = JsonMapper.builder().addModule(new JavaTimeModule()).build();
+        var releaseDispatch = new CountDownLatch(1);
+        var enteredDispatch = new CountDownLatch(1);
+        var publisher = new ControlledPublisher(() -> {
+            enteredDispatch.countDown();
+            await(releaseDispatch);
+        });
+        var template = (KafkaTemplate<String, JsonNode>) mock(KafkaTemplate.class);
+        var consumer = (KafkaMessageListenerContainer<String, String>) mock(KafkaMessageListenerContainer.class);
+        doAnswer(call -> {
+            call.<Runnable>getArgument(0).run();
+            return null;
+        }).when(consumer).stop(any(Runnable.class));
+        var backupAck = new CompletableFuture<SendResult<String, JsonNode>>();
+        when(template.sendDefault(anyString(), any(JsonNode.class))).thenReturn(backupAck);
+        var backup = new KafkaAuditBackupService(template, consumer, publisher, json, Runnable::run);
+
+        var inFlight = new TestAuditEvent();
+        var first = new TestAuditEvent();
+        var second = new TestAuditEvent();
+        CompletionStage<Void> shutdownReceipt;
+        try (var context = context(() -> new AuditDelivery(config, backup, publisher,
+                new QueueChannel(config.getCapacity()), json, "test"))) {
+            var audit = context.getBean(AuditService.class);
+            shutdownReceipt = audit.audit(inFlight);
+            try {
+                await(enteredDispatch);
+                var firstReceipt = audit.audit(first).toCompletableFuture();
+                var secondReceipt = audit.audit(second).toCompletableFuture();
+                releaseDispatch.countDown();
+                verify(template, timeout(5_000)).sendDefault(eq(first.id().toString()), any(JsonNode.class));
+                verify(template, timeout(5_000)).sendDefault(eq(second.id().toString()), any(JsonNode.class));
+                assertFalse(firstReceipt.isDone());
+                assertFalse(secondReceipt.isDone());
+                backupAck.complete(null);
+                CompletableFuture.allOf(firstReceipt, secondReceipt).get(5, TimeUnit.SECONDS);
+                assertEquals(2, audit.stats().backupKafkaAccepted());
+                assertEquals(0, audit.stats().databaseAccepted());
+            } finally {
+                releaseDispatch.countDown();
+            }
+        }
+        shutdownReceipt.toCompletableFuture().get(5, TimeUnit.SECONDS);
+        verify(template).sendDefault(eq(inFlight.id().toString()), any(JsonNode.class));
+        assertEquals(1, publisher.sends.get());
+    }
+
     private static AnnotationConfigApplicationContext context(AuditRepository db, AuditPublisher publisher) {
         var config = new AuditProperties();
         config.setShutdownTimeout(Duration.ofSeconds(2));
         var json = JsonMapper.builder().addModule(new JavaTimeModule()).build();
+        return context(() -> new AuditDelivery(config, db, publisher, new QueueChannel(config.getCapacity()), json, "test"));
+    }
+
+    private static AnnotationConfigApplicationContext context(Supplier<AuditDelivery> service) {
         var context = new AnnotationConfigApplicationContext();
         context.register(IntegrationSupport.class);
-        context.registerBean("auditService", AuditDelivery.class,
-                () -> new AuditDelivery(config, db, publisher, new QueueChannel(config.getCapacity()), json, "test"),
+        context.registerBean("auditService", AuditDelivery.class, service,
                 definition -> ((org.springframework.beans.factory.support.AbstractBeanDefinition) definition).setDestroyMethodName(""));
         context.registerBean("auditIngressConsumer", PollingConsumer.class,
                 () -> context.getBean(AuditDelivery.class).ingressConsumer());

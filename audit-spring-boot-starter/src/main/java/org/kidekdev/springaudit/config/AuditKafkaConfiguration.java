@@ -110,7 +110,7 @@ public class AuditKafkaConfiguration {
         return kafkaTemplate(audit.getReserveKafka(), factory);
     }
 
-    private static DefaultKafkaProducerFactory<String, JsonNode> producerFactory(
+    static DefaultKafkaProducerFactory<String, JsonNode> producerFactory(
             String name, KafkaProperties kafka, SslBundles sslBundles) {
         var settings = kafka.buildProducerProperties(sslBundles);
         var servers = (List<?>) ConfigDef.parseType(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG,
@@ -149,7 +149,7 @@ public class AuditKafkaConfiguration {
                 + ((Number) settings.get(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG)).longValue();
     }
 
-    private static KafkaTemplate<String, JsonNode> kafkaTemplate(
+    static KafkaTemplate<String, JsonNode> kafkaTemplate(
             KafkaProperties kafka, DefaultKafkaProducerFactory<String, JsonNode> factory) {
         var template = new KafkaTemplate<>(factory);
         template.setDefaultTopic(kafka.getTemplate().getDefaultTopic());

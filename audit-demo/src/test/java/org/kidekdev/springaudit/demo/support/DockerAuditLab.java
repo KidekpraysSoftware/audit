@@ -19,8 +19,9 @@ import java.util.function.BooleanSupplier;
 import static org.junit.jupiter.api.Assertions.*;
 
 public final class DockerAuditLab {
-    public static final String MAIN = "127.0.0.1:39093";
-    public static final String RESERVE = "127.0.0.1:49093";
+    public static final String MAIN = "127.0.0.1:" + System.getenv().getOrDefault("AUDIT_MAIN_KAFKA_PORT", "39093");
+    public static final String RESERVE = "127.0.0.1:" + System.getenv().getOrDefault("AUDIT_RESERVE_KAFKA_PORT", "49093");
+    public static final String BACKUP = "127.0.0.1:" + System.getenv().getOrDefault("AUDIT_BACKUP_KAFKA_PORT", "59093");
 
     private DockerAuditLab() {
     }
@@ -31,11 +32,28 @@ public final class DockerAuditLab {
             assertNotEquals(main.describeCluster().clusterId().get(8, TimeUnit.SECONDS),
                     reserve.describeCluster().clusterId().get(8, TimeUnit.SECONDS));
             for (Admin cluster : List.of(main, reserve)) {
-                var definition = new NewTopic(topic, 3, (short) 1).configs(Map.of("retention.ms", "3600000"));
-                cluster.createTopics(List.of(definition)).all().get(10, TimeUnit.SECONDS);
+                createTopic(cluster, topic);
             }
         }
         return topic;
+    }
+
+    public static void createBackupTopic(String topic) throws Exception {
+        try (var backup = admin(BACKUP)) {
+            createTopic(backup, topic);
+        }
+    }
+
+    private static void createTopic(Admin cluster, String topic) throws Exception {
+        var definition = new NewTopic(topic, 3, (short) 1).configs(Map.of("retention.ms", "3600000"));
+        cluster.createTopics(List.of(definition)).all().get(10, TimeUnit.SECONDS);
+    }
+
+    public static long committedBackupOffsets(String group) throws Exception {
+        try (var backup = admin(BACKUP)) {
+            return backup.listConsumerGroupOffsets(group).partitionsToOffsetAndMetadata().get(8, TimeUnit.SECONDS)
+                    .values().stream().mapToLong(offset -> offset.offset()).sum();
+        }
     }
 
     private static Admin admin(String endpoint) {
