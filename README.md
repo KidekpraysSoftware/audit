@@ -17,7 +17,7 @@
 ```powershell
 docker compose up -d --wait postgres kafka-main kafka-reserve
 mvn package
-java -jar audit-demo/target/audit-demo-0.13.0-SNAPSHOT.jar
+java -jar audit-demo/target/audit-demo-0.14.0-SNAPSHOT.jar
 ```
 
 ```powershell
@@ -31,7 +31,7 @@ HTTP `202` возвращается после Kafka ACK или коммита P
 ```powershell
 docker compose up -d --wait kafka-main kafka-reserve kafka-backup
 mvn package
-java -jar audit-demo/target/audit-demo-0.13.0-SNAPSHOT.jar --audit.backup-mode=kafka
+java -jar audit-demo/target/audit-demo-0.14.0-SNAPSHOT.jar --audit.backup-mode=kafka
 ```
 
 Для четырёх Docker-реплик сначала запустите одну с обновлением схемы. Следующий запуск проверяет уже созданную схему.
@@ -46,7 +46,7 @@ docker compose port --index 1 audit 18080
 
 ## Подключение к микросервису
 
-Установите артефакт в локальный Maven-репозиторий командой `mvn install`. Подключите зависимость `org.kidekdev:audit-spring-boot-starter:0.13.0-SNAPSHOT`. В режиме `db` нужен драйвер PostgreSQL. Стартер использует `DataSource` приложения и создаёт отдельную единицу персистентности JPA для `AuditEventEntity`. Если в приложении несколько источников данных, Spring использует `@Primary`.
+Установите артефакт в локальный Maven-репозиторий командой `mvn install`. Подключите зависимость `org.kidekdev:audit-spring-boot-starter:0.14.0-SNAPSHOT`. В режиме `db` нужен драйвер PostgreSQL. Стартер использует `DataSource` приложения и создаёт отдельную единицу персистентности JPA для `AuditEventEntity`. Если в приложении несколько источников данных, Spring использует `@Primary`.
 
 ```yaml
 audit:
@@ -66,7 +66,7 @@ audit:
   schema-action: validate
 ```
 
-`audit.backup-mode` выбирает ровно одну реализацию резервной записи и вычитки при старте. По умолчанию действует `db`. Для `kafka` добавьте настройки собственной Kafka к настройкам Main и Reserve.
+`audit.backup-mode` выбирает ровно одну реализацию резервной записи и вычитки при старте. По умолчанию действует `db`. Для каждого подключённого Kafka-кластера укажите адреса и топик в `application.yaml`. Для `kafka` добавьте настройки собственной Kafka с группой consumer. [Конфигурация демоприложения](audit-demo/src/main/resources/application.yaml)
 
 ```yaml
 audit:

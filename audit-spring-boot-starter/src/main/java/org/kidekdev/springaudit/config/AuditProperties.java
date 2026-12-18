@@ -8,7 +8,6 @@ import org.springframework.boot.context.properties.NestedConfigurationProperty;
 import org.springframework.util.StringUtils;
 
 import java.time.Duration;
-import java.util.List;
 import java.util.Set;
 
 @Getter
@@ -20,11 +19,11 @@ public class AuditProperties {
     private boolean enabled;
     private BackupMode backupMode = BackupMode.DB;
     @NestedConfigurationProperty
-    private final KafkaProperties mainKafka = kafkaProperties();
+    private KafkaProperties mainKafka;
     @NestedConfigurationProperty
-    private final KafkaProperties reserveKafka = kafkaProperties();
+    private KafkaProperties reserveKafka;
     @NestedConfigurationProperty
-    private final KafkaProperties backupKafka = backupKafkaProperties();
+    private KafkaProperties backupKafka;
     private Duration backupKafkaPause = Duration.ofSeconds(10);
     private int capacity = 1_024;
     private int batchSize = 128;
@@ -49,19 +48,5 @@ public class AuditProperties {
                 || jdbcBatchSize < 1 || lease.compareTo(Duration.ofSeconds(20)) < 0) {
             throw new IllegalArgumentException("Invalid audit database settings");
         }
-    }
-
-    private static KafkaProperties backupKafkaProperties() {
-        var properties = kafkaProperties();
-        properties.getTemplate().setDefaultTopic("audit-backup");
-        properties.getConsumer().setGroupId("audit-backup");
-        return properties;
-    }
-
-    private static KafkaProperties kafkaProperties() {
-        var properties = new KafkaProperties();
-        properties.setBootstrapServers(List.of());
-        properties.getTemplate().setDefaultTopic("audit");
-        return properties;
     }
 }

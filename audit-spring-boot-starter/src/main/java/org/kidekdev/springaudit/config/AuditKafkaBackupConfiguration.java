@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.ssl.SslBundles;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.env.Environment;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -30,10 +31,13 @@ import java.util.concurrent.Executors;
 
 @ConditionalOnProperty(prefix = "audit", name = "backup-mode", havingValue = "kafka")
 class AuditKafkaBackupConfiguration {
+    private static final String PREFIX = "audit.backup-kafka";
+
     @Bean(defaultCandidate = false)
     DefaultKafkaProducerFactory<String, JsonNode> backupKafkaProducerFactory(
-            AuditProperties audit, ObjectProvider<SslBundles> sslBundles) {
-        var factory = AuditKafkaConfiguration.producerFactory("backup", audit.getBackupKafka(), sslBundles.getIfAvailable());
+            AuditProperties audit, ObjectProvider<SslBundles> sslBundles, Environment environment) {
+        var factory = AuditKafkaConfiguration.producerFactory(PREFIX, audit.getBackupKafka(),
+                sslBundles.getIfAvailable(), environment);
         factory.setPhysicalCloseTimeout(1);
         return factory;
     }
@@ -58,7 +62,7 @@ class AuditKafkaBackupConfiguration {
 
     @Bean(defaultCandidate = false)
     KafkaMessageListenerContainer<String, String> backupKafkaConsumer(AuditProperties audit,
-            ObjectProvider<SslBundles> sslBundles, KafkaAuditPublisher publisher,
+            ObjectProvider<SslBundles> sslBundles, KafkaAuditPublisher publisher, Environment environment,
             @Qualifier("backupKafkaPauseScheduler") ThreadPoolTaskScheduler scheduler) {
         long pauseMillis = audit.getBackupKafkaPause().toMillis();
         if (pauseMillis < 1) {
@@ -66,7 +70,11 @@ class AuditKafkaBackupConfiguration {
         }
 
         var kafka = audit.getBackupKafka();
+        if (kafka == null || !StringUtils.hasText(kafka.getTemplate().getDefaultTopic())) {
+            throw new IllegalArgumentException("Set " + PREFIX + ".template.default-topic");
+        }
         var settings = kafka.buildConsumerProperties(sslBundles.getIfAvailable());
+        AuditKafkaConfiguration.requireBootstrapServers(PREFIX, "consumer", settings, environment);
         var group = (String) settings.get(ConsumerConfig.GROUP_ID_CONFIG);
         if (!StringUtils.hasText(group)) {
             throw new IllegalArgumentException("Set audit.backup-kafka.consumer.group-id");

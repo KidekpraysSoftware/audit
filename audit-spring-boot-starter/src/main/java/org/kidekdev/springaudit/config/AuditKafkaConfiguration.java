@@ -12,9 +12,12 @@ import org.kidekdev.springaudit.kafka.KafkaAuditPublisher;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.ssl.SslBundles;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.env.Environment;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.serializer.JsonSerializer;
@@ -81,14 +84,14 @@ public class AuditKafkaConfiguration {
 
     @Bean(defaultCandidate = false)
     DefaultKafkaProducerFactory<String, JsonNode> mainKafkaProducerFactory(
-            AuditProperties audit, ObjectProvider<SslBundles> sslBundles) {
-        return producerFactory("main", audit.getMainKafka(), sslBundles.getIfAvailable());
+            AuditProperties audit, ObjectProvider<SslBundles> sslBundles, Environment environment) {
+        return producerFactory("audit.main-kafka", audit.getMainKafka(), sslBundles.getIfAvailable(), environment);
     }
 
     @Bean(defaultCandidate = false)
     DefaultKafkaProducerFactory<String, JsonNode> reserveKafkaProducerFactory(
-            AuditProperties audit, ObjectProvider<SslBundles> sslBundles) {
-        return producerFactory("reserve", audit.getReserveKafka(), sslBundles.getIfAvailable());
+            AuditProperties audit, ObjectProvider<SslBundles> sslBundles, Environment environment) {
+        return producerFactory("audit.reserve-kafka", audit.getReserveKafka(), sslBundles.getIfAvailable(), environment);
     }
 
     @Bean(defaultCandidate = false)
@@ -111,19 +114,18 @@ public class AuditKafkaConfiguration {
     }
 
     static DefaultKafkaProducerFactory<String, JsonNode> producerFactory(
-            String name, KafkaProperties kafka, SslBundles sslBundles) {
-        var settings = kafka.buildProducerProperties(sslBundles);
-        var servers = (List<?>) ConfigDef.parseType(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG,
-                settings.get(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG), ConfigDef.Type.LIST);
-        if (servers == null || servers.isEmpty() || !StringUtils.hasText(kafka.getTemplate().getDefaultTopic())) {
-            throw new IllegalArgumentException("Set bootstrap-servers and template.default-topic for audit." + name + "-kafka");
+            String prefix, KafkaProperties kafka, SslBundles sslBundles, Environment environment) {
+        if (kafka == null || !StringUtils.hasText(kafka.getTemplate().getDefaultTopic())) {
+            throw new IllegalArgumentException("Set " + prefix + ".template.default-topic");
         }
+        var settings = kafka.buildProducerProperties(sslBundles);
+        requireBootstrapServers(prefix, "producer", settings, environment);
 
         long maxBlock = millis(settings, ProducerConfig.MAX_BLOCK_MS_CONFIG, 1_000);
         long deliveryTimeout = millis(settings, ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, 8_000);
         long linger = millis(settings, ProducerConfig.LINGER_MS_CONFIG, 5);
         if (maxBlock < 1 || maxBlock > 60_000 || deliveryTimeout < 1_000 || deliveryTimeout > 120_000) {
-            throw new IllegalArgumentException("Invalid producer timeouts for audit." + name + "-kafka");
+            throw new IllegalArgumentException("Invalid producer timeouts for " + prefix);
         }
 
         settings.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
@@ -137,6 +139,24 @@ public class AuditKafkaConfiguration {
         settings.putIfAbsent(ProducerConfig.BUFFER_MEMORY_CONFIG, 16L * 1024 * 1024);
         return new DefaultKafkaProducerFactory<>(
                 settings, new StringSerializer(), new JsonSerializer<JsonNode>().noTypeInfo(), false);
+    }
+
+    static void requireBootstrapServers(String prefix, String client, Map<String, Object> settings,
+                                        Environment environment) {
+        var servers = (List<?>) ConfigDef.parseType(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG,
+                settings.get(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG), ConfigDef.Type.LIST);
+        var binder = Binder.get(environment);
+        // A bound KafkaProperties object also has Spring Boot's implicit localhost address.
+        if (servers == null || servers.isEmpty()
+                || !(hasBootstrapServers(binder, prefix) || hasBootstrapServers(binder, prefix + "." + client))) {
+            throw new IllegalArgumentException("Set bootstrap-servers for " + prefix + " " + client);
+        }
+    }
+
+    private static boolean hasBootstrapServers(Binder binder, String prefix) {
+        return binder.bind(prefix + ".bootstrap-servers", Bindable.listOf(String.class)).isBound()
+                || binder.bind(prefix + ".properties", Bindable.mapOf(String.class, String.class))
+                .orElse(Map.of()).containsKey(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG);
     }
 
     private static long millis(Map<String, Object> settings, String key, long defaultValue) {

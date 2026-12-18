@@ -30,10 +30,18 @@ audit:
   enabled: true
   main-kafka:
     bootstrap-servers: 127.0.0.1:39093
+    template:
+      default-topic: audit
   reserve-kafka:
     bootstrap-servers: 127.0.0.1:49093
+    template:
+      default-topic: audit
   backup-kafka:
     bootstrap-servers: 127.0.0.1:59093
+    template:
+      default-topic: audit-backup
+    consumer:
+      group-id: audit-backup
   schema-action: update
 
 logging:
