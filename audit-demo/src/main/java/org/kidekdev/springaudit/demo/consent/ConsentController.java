@@ -1,5 +1,6 @@
 package org.kidekdev.springaudit.demo.consent;
 
+import org.kidekdev.springaudit.config.ConditionOnAuditEnabled;
 import org.kidekdev.springaudit.demo.dto.CreateConsentEvent;
 import org.kidekdev.springaudit.service.AuditService;
 import org.springframework.http.HttpStatus;
@@ -14,6 +15,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletionStage;
 
 @RestController
+@ConditionOnAuditEnabled
 final class ConsentController {
     private final AuditService audit;
 

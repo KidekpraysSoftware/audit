@@ -26,7 +26,7 @@ public final class TestSchema implements AutoCloseable {
     public TestSchema() {
         jdbc.execute("create schema " + name);
         try {
-            TestPropertyValues.of("spring.jpa.properties.hibernate.default_schema=" + name,
+            TestPropertyValues.of("audit.enabled=true", "spring.jpa.properties.hibernate.default_schema=" + name,
                     "spring.jpa.hibernate.ddl-auto=update").applyTo(context);
             context.registerBean(DataSource.class, () -> dataSource);
             context.register(AuditDatabaseConfiguration.class, AuditPersistenceConfiguration.class);

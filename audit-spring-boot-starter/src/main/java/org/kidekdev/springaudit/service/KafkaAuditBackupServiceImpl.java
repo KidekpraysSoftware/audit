@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.kidekdev.springaudit.config.ConditionOnAuditEnabled;
 import org.kidekdev.springaudit.enums.Lane;
 import org.kidekdev.springaudit.kafka.AuditPublisher;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -30,6 +31,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.IntConsumer;
 
 @Service
+@ConditionOnAuditEnabled
 @ConditionalOnProperty(prefix = "audit", name = "backup-mode", havingValue = "kafka")
 public final class KafkaAuditBackupServiceImpl implements AuditBackupService {
     private final KafkaTemplate<String, JsonNode> template;

@@ -10,6 +10,7 @@ import org.kidekdev.springaudit.enums.BackupMode;
 import org.kidekdev.springaudit.kafka.AuditPublisher;
 import org.kidekdev.springaudit.mapper.AuditMessageMapperImpl;
 import org.kidekdev.springaudit.persistence.AuditRepository;
+import org.springframework.boot.test.util.TestPropertyValues;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.integration.channel.QueueChannel;
 import org.springframework.integration.endpoint.PollingConsumer;
@@ -153,6 +154,7 @@ class AuditServiceImplTest {
 
     private static AnnotationConfigApplicationContext context(Supplier<AuditServiceImpl> service) {
         var context = new AnnotationConfigApplicationContext();
+        TestPropertyValues.of("audit.enabled=true").applyTo(context);
         context.register(IntegrationSupport.class);
         context.registerBean("auditService", AuditServiceImpl.class, service,
                 definition -> ((org.springframework.beans.factory.support.AbstractBeanDefinition) definition).setDestroyMethodName(""));

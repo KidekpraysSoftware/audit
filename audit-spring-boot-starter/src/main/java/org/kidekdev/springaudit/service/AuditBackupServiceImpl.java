@@ -3,6 +3,7 @@ package org.kidekdev.springaudit.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.kidekdev.springaudit.config.AuditProperties;
+import org.kidekdev.springaudit.config.ConditionOnAuditEnabled;
 import org.kidekdev.springaudit.enums.Lane;
 import org.kidekdev.springaudit.kafka.AuditPublisher;
 import org.kidekdev.springaudit.persistence.AuditRepository;
@@ -19,6 +20,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.function.IntConsumer;
 
 @Service
+@ConditionOnAuditEnabled
 @ConditionalOnProperty(prefix = "audit", name = "backup-mode", havingValue = "db", matchIfMissing = true)
 public final class AuditBackupServiceImpl implements AuditBackupService {
     private final AuditRepository repository;

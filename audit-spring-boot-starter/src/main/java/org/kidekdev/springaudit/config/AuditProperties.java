@@ -11,6 +11,7 @@ import java.time.Duration;
 
 @Getter
 @Setter
+@ConditionOnAuditEnabled
 @ConfigurationProperties("audit")
 public class AuditProperties {
     private boolean enabled;

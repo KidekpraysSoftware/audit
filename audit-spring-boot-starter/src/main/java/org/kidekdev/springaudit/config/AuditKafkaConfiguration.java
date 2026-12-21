@@ -43,6 +43,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 
 @Configuration(proxyBeanMethods = false)
+@ConditionOnAuditEnabled
 @Import(KafkaAuditPublisher.class)
 public class AuditKafkaConfiguration {
     private static final int LIVE_LIMIT = 32;
@@ -192,6 +193,7 @@ public class AuditKafkaConfiguration {
     }
 
     @Configuration(proxyBeanMethods = false)
+    @ConditionOnAuditEnabled
     @ConditionalOnProperty(prefix = "audit", name = "backup-mode", havingValue = "kafka")
     static class KafkaBackupConfiguration {
         private static final String PREFIX = "audit.backup-kafka";

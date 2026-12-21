@@ -12,7 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class AuditKafkaConfigurationTest {
     private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
             .withUserConfiguration(KafkaConfig.class)
-            .withPropertyValues("audit.reserve-kafka.bootstrap-servers[0]=127.0.0.1:49093",
+            .withPropertyValues("audit.enabled=true", "audit.reserve-kafka.bootstrap-servers[0]=127.0.0.1:49093",
                     "audit.reserve-kafka.template.default-topic=reserve-audit");
 
     @Test

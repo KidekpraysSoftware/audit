@@ -19,7 +19,7 @@
 ```powershell
 docker compose up -d --wait postgres kafka-main kafka-reserve
 mvn package
-java -jar audit-demo/target/audit-demo-0.19.0-SNAPSHOT.jar
+java -jar audit-demo/target/audit-demo-0.20.0-SNAPSHOT.jar
 ```
 
 ```powershell
@@ -33,7 +33,7 @@ HTTP `202` возвращается после Kafka ACK или коммита P
 ```powershell
 docker compose up -d --wait kafka-main kafka-reserve kafka-backup
 mvn package
-java -jar audit-demo/target/audit-demo-0.19.0-SNAPSHOT.jar --audit.backup-mode=kafka
+java -jar audit-demo/target/audit-demo-0.20.0-SNAPSHOT.jar --audit.backup-mode=kafka
 ```
 
 Для четырёх Docker-реплик сначала запустите одну с обновлением схемы. Следующий запуск проверяет уже созданную схему.
@@ -48,7 +48,7 @@ docker compose port --index 1 audit 18080
 
 ## Подключение к микросервису
 
-Установите артефакт в локальный Maven-репозиторий командой `mvn install` и подключите `org.kidekdev:audit-spring-boot-starter:0.19.0-SNAPSHOT`. Для режима `db` микросервис подключает `spring-boot-starter-data-jpa` и драйвер PostgreSQL. Подключение задаётся через `spring.datasource`, настройки Hibernate через `spring.jpa`. Стартер использует Spring Data-репозиторий `AuditEventJpaRepository` и `PlatformTransactionManager` микросервиса.
+Установите артефакт в локальный Maven-репозиторий командой `mvn install` и подключите `org.kidekdev:audit-spring-boot-starter:0.20.0-SNAPSHOT`. Для режима `db` микросервис подключает `spring-boot-starter-data-jpa` и драйвер PostgreSQL. Подключение задаётся через `spring.datasource`, настройки Hibernate через `spring.jpa`. Стартер использует Spring Data-репозиторий `AuditEventJpaRepository` и `PlatformTransactionManager` микросервиса.
 
 Добавьте `org.kidekdev.springaudit.persistence` в существующее сканирование сущностей и репозиториев. Для микросервиса со стандартной JPA-конфигурацией аннотации выглядят так.
 
@@ -75,7 +75,7 @@ audit:
       default-topic: audit
 ```
 
-`audit.backup-mode` выбирает ровно одну реализацию резервной записи и вычитки при старте. По умолчанию действует `db`. Для каждого подключённого Kafka-кластера укажите адреса и топик в `application.yaml`. Для `kafka` добавьте настройки собственной Kafka с группой consumer. [Конфигурация демоприложения](audit-demo/src/main/resources/application.yaml)
+`@ConditionOnAuditEnabled` регистрирует бины аудита при `audit.enabled=true`. `audit.backup-mode` выбирает реализацию резервной записи и вычитки. По умолчанию действует `db`. Для каждого подключённого Kafka-кластера укажите адреса и топик в `application.yaml`. Для `kafka` добавьте настройки собственной Kafka с группой consumer. [Конфигурация демоприложения](audit-demo/src/main/resources/application.yaml)
 
 ```yaml
 audit:

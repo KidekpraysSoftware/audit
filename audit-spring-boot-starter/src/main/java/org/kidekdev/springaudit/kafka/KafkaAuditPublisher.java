@@ -2,6 +2,7 @@ package org.kidekdev.springaudit.kafka;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import org.kidekdev.springaudit.config.ConditionOnAuditEnabled;
 import org.kidekdev.springaudit.enums.Attempt;
 import org.kidekdev.springaudit.enums.Lane;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -20,6 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static java.util.concurrent.TimeUnit.NANOSECONDS;
 
+@ConditionOnAuditEnabled
 public final class KafkaAuditPublisher implements AuditPublisher {
     private final Duration recoveryTimeout;
     private final KafkaTemplate<String, JsonNode> mainKafkaTemplate;

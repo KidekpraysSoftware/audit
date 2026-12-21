@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.kidekdev.springaudit.config.AuditProperties;
+import org.kidekdev.springaudit.config.ConditionOnAuditEnabled;
 import org.kidekdev.springaudit.dto.AuditEvent;
 import org.kidekdev.springaudit.dto.AuditMessage;
 import org.kidekdev.springaudit.dto.AuditStats;
@@ -53,6 +54,7 @@ import static org.kidekdev.springaudit.enums.Lane.LIVE;
 
 @Slf4j
 @Service("auditService")
+@ConditionOnAuditEnabled
 public final class AuditServiceImpl implements AuditService, AutoCloseable {
     private static final int MAX_MESSAGE_BYTES = 64 * 1024;
 

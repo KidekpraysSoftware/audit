@@ -2,6 +2,7 @@ package org.kidekdev.springaudit.persistence;
 
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.QueryHint;
+import org.kidekdev.springaudit.config.ConditionOnAuditEnabled;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -17,6 +18,7 @@ import java.util.UUID;
 import static org.hibernate.jpa.HibernateHints.HINT_FOLLOW_ON_LOCKING;
 import static org.hibernate.jpa.SpecHints.HINT_SPEC_LOCK_TIMEOUT;
 
+@ConditionOnAuditEnabled
 public interface AuditEventJpaRepository extends Repository<AuditEventEntity, UUID> {
     List<AuditEventEntity> saveAll(Iterable<AuditEventEntity> entities);
 

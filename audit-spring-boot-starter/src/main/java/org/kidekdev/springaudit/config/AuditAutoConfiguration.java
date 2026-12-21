@@ -5,7 +5,6 @@ import org.kidekdev.springaudit.service.AuditBackupServiceImpl;
 import org.kidekdev.springaudit.service.AuditServiceImpl;
 import org.kidekdev.springaudit.service.KafkaAuditBackupServiceImpl;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.data.jpa.JpaRepositoriesAutoConfiguration;
 import org.springframework.boot.autoconfigure.integration.IntegrationAutoConfiguration;
 import org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration;
@@ -17,7 +16,7 @@ import org.springframework.integration.endpoint.PollingConsumer;
 
 @AutoConfiguration(after = {JpaRepositoriesAutoConfiguration.class,
         IntegrationAutoConfiguration.class, KafkaAutoConfiguration.class})
-@ConditionalOnProperty(prefix = "audit", name = "enabled", havingValue = "true")
+@ConditionOnAuditEnabled
 @EnableConfigurationProperties(AuditProperties.class)
 @Import({AuditKafkaConfiguration.class, AuditPersistenceConfiguration.class, AuditMessageMapperImpl.class,
         AuditServiceImpl.class, AuditBackupServiceImpl.class, KafkaAuditBackupServiceImpl.class})
