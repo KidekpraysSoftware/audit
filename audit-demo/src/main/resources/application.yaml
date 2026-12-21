@@ -3,10 +3,6 @@ server:
   shutdown: graceful
 
 spring:
-  autoconfigure:
-    exclude:
-      - org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration
-      - org.springframework.boot.autoconfigure.data.jpa.JpaRepositoriesAutoConfiguration
   datasource:
     url: jdbc:postgresql://127.0.0.1:35432/audit
     username: audit
@@ -18,6 +14,15 @@ spring:
         connectTimeout: 2
         socketTimeout: 4
         options: "-c statement_timeout=2500 -c lock_timeout=1500"
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: update
+    properties:
+      hibernate.default_schema: public
+      hibernate.jdbc.batch_size: 32
+      hibernate.order_inserts: true
+      hibernate.order_updates: true
   lifecycle:
     timeout-per-shutdown-phase: 8s
   mvc:
@@ -41,7 +46,6 @@ audit:
       default-topic: audit-backup
     consumer:
       group-id: audit-backup
-  schema-action: update
 
 logging:
   level:

@@ -19,7 +19,7 @@
 ```powershell
 docker compose up -d --wait postgres kafka-main kafka-reserve
 mvn package
-java -jar audit-demo/target/audit-demo-0.18.0-SNAPSHOT.jar
+java -jar audit-demo/target/audit-demo-0.19.0-SNAPSHOT.jar
 ```
 
 ```powershell
@@ -33,22 +33,31 @@ HTTP `202` возвращается после Kafka ACK или коммита P
 ```powershell
 docker compose up -d --wait kafka-main kafka-reserve kafka-backup
 mvn package
-java -jar audit-demo/target/audit-demo-0.18.0-SNAPSHOT.jar --audit.backup-mode=kafka
+java -jar audit-demo/target/audit-demo-0.19.0-SNAPSHOT.jar --audit.backup-mode=kafka
 ```
 
 Для четырёх Docker-реплик сначала запустите одну с обновлением схемы. Следующий запуск проверяет уже созданную схему.
 
 ```powershell
-$env:AUDIT_SCHEMA_ACTION = 'update'
+$env:SPRING_JPA_HIBERNATE_DDL_AUTO = 'update'
 docker compose --profile containers up -d --wait --build --scale audit=1 audit
-$env:AUDIT_SCHEMA_ACTION = 'validate'
+$env:SPRING_JPA_HIBERNATE_DDL_AUTO = 'validate'
 docker compose --profile containers up -d --wait --scale audit=4 audit
 docker compose port --index 1 audit 18080
 ```
 
 ## Подключение к микросервису
 
-Установите артефакт в локальный Maven-репозиторий командой `mvn install`. Подключите зависимость `org.kidekdev:audit-spring-boot-starter:0.18.0-SNAPSHOT`. В режиме `db` нужен драйвер PostgreSQL. Стартер использует `DataSource` приложения и создаёт отдельную единицу персистентности JPA для `AuditEventEntity`. Если в приложении несколько источников данных, Spring использует `@Primary`.
+Установите артефакт в локальный Maven-репозиторий командой `mvn install` и подключите `org.kidekdev:audit-spring-boot-starter:0.19.0-SNAPSHOT`. Для режима `db` микросервис подключает `spring-boot-starter-data-jpa` и драйвер PostgreSQL. Подключение задаётся через `spring.datasource`, настройки Hibernate через `spring.jpa`. Стартер использует Spring Data-репозиторий `AuditEventJpaRepository` и `PlatformTransactionManager` микросервиса.
+
+Добавьте `org.kidekdev.springaudit.persistence` в существующее сканирование сущностей и репозиториев. Для микросервиса со стандартной JPA-конфигурацией аннотации выглядят так.
+
+```java
+@EntityScan(basePackageClasses = {MyApplication.class, AuditEventEntity.class})
+@EnableJpaRepositories(basePackageClasses = {MyApplication.class, AuditEventJpaRepository.class})
+```
+
+При нескольких единицах персистентности зарегистрируйте сущность и репозиторий аудита в одной единице и сделайте её `JpaTransactionManager` основным через `@Primary`. Таблицей `audit_event` управляет микросервис. Настройки `audit.database-schema`, `audit.schema-action` и `audit.jdbc-batch-size` перенесите в `spring.jpa.properties.hibernate.default_schema`, `spring.jpa.hibernate.ddl-auto` и `spring.jpa.properties.hibernate.jdbc.batch_size` соответственно.
 
 ```yaml
 audit:
@@ -64,8 +73,6 @@ audit:
       - reserve-kafka:9092
     template:
       default-topic: audit
-  database-schema: public
-  schema-action: validate
 ```
 
 `audit.backup-mode` выбирает ровно одну реализацию резервной записи и вычитки при старте. По умолчанию действует `db`. Для каждого подключённого Kafka-кластера укажите адреса и топик в `application.yaml`. Для `kafka` добавьте настройки собственной Kafka с группой consumer. [Конфигурация демоприложения](audit-demo/src/main/resources/application.yaml)
@@ -83,7 +90,7 @@ audit:
   backup-kafka-pause: 10s
 ```
 
-Режим `kafka` не создаёт JPA и обработчик БД аудита. Если у приложения совсем нет `DataSource`, исключите `spring-boot-starter-data-jpa` из зависимости на `audit-spring-boot-starter` или отключите `DataSourceAutoConfiguration` в настройках самого приложения.
+Режим `kafka` работает с тремя брокерами и допускает запуск без JPA-зависимостей.
 
 Для плановой смены режима сначала вычитайте текущую очередь, затем остановите поды старого режима и запустите их с новым значением. События, оставшиеся в прежнем хранилище, продолжат обрабатываться при следующем запуске соответствующего режима.
 
@@ -99,7 +106,7 @@ CompletionStage<Void> receipt = auditService.audit(event);
 
 ## Обновление с версии 0.3
 
-Приостановите приём событий, дождитесь вычитки резервной очереди старой версией и остановите её экземпляры. Затем примените миграцию в схеме из `audit.database-schema` и запустите новую версию. Если в очереди остались старые записи, миграция завершится ошибкой и PostgreSQL откатит изменения схемы. [Миграция 0.4.0](db/upgrade-0.4.0.sql)
+Приостановите приём событий, дождитесь вычитки резервной очереди старой версией и остановите её экземпляры. Затем примените миграцию в схеме таблицы `audit_event` и запустите новую версию. Если в очереди остались старые записи, миграция завершится ошибкой и PostgreSQL откатит изменения схемы. [Миграция 0.4.0](db/upgrade-0.4.0.sql)
 
 ## Доставка и настройки
 

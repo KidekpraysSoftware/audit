@@ -2,6 +2,7 @@ package org.kidekdev.springaudit.demo.delivery;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import jakarta.persistence.EntityManagerFactory;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.junit.jupiter.api.Test;
 import org.kidekdev.springaudit.demo.AuditDemoApplication;
@@ -16,6 +17,7 @@ import org.kidekdev.springaudit.service.AuditService;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.orm.jpa.JpaTransactionManager;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -45,7 +47,8 @@ class AuditFailoverIT {
                      "--spring.jackson.serialization.write-dates-as-timestamps=true",
                      "--audit.main-kafka.bootstrap-servers=" + MAIN,
                      "--audit.reserve-kafka.bootstrap-servers=" + RESERVE,
-                     "--audit.database-schema=" + schema.name(), "--audit.schema-action=validate",
+                     "--spring.jpa.properties.hibernate.default_schema=" + schema.name(),
+                     "--spring.jpa.hibernate.ddl-auto=validate",
                      "--audit.main-kafka.template.default-topic=" + topic,
                      "--audit.reserve-kafka.template.default-topic=" + topic,
                      "--audit.main-kafka.producer.compression-type=gzip",
@@ -55,6 +58,8 @@ class AuditFailoverIT {
                      "--audit.reserve-kafka.producer.properties[delivery.timeout.ms]=3000")) {
             assertInstanceOf(AuditBackupServiceImpl.class, app.getBean(AuditBackupService.class));
             assertFalse(app.containsBean("backupKafkaConsumer"));
+            assertEquals(Set.of("entityManagerFactory"), app.getBeansOfType(EntityManagerFactory.class).keySet());
+            assertEquals(Set.of("transactionManager"), app.getBeansOfType(JpaTransactionManager.class).keySet());
             var mainTemplate = app.getBean("mainKafkaTemplate", KafkaTemplate.class);
             var reserveTemplate = app.getBean("reserveKafkaTemplate", KafkaTemplate.class);
             var mainBreaker = app.getBean("mainCircuitBreaker", CircuitBreaker.class);

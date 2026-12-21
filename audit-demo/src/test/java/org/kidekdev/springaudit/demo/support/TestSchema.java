@@ -2,8 +2,9 @@ package org.kidekdev.springaudit.demo.support;
 
 import jakarta.persistence.EntityManagerFactory;
 import org.kidekdev.springaudit.config.AuditPersistenceConfiguration;
-import org.kidekdev.springaudit.config.AuditProperties;
+import org.kidekdev.springaudit.demo.AuditDatabaseConfiguration;
 import org.kidekdev.springaudit.persistence.AuditRepository;
+import org.springframework.boot.test.util.TestPropertyValues;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -25,12 +26,10 @@ public final class TestSchema implements AutoCloseable {
     public TestSchema() {
         jdbc.execute("create schema " + name);
         try {
-            var settings = new AuditProperties();
-            settings.setDatabaseSchema(name);
-            settings.setSchemaAction("update");
+            TestPropertyValues.of("spring.jpa.properties.hibernate.default_schema=" + name,
+                    "spring.jpa.hibernate.ddl-auto=update").applyTo(context);
             context.registerBean(DataSource.class, () -> dataSource);
-            context.registerBean(AuditProperties.class, () -> settings);
-            context.register(AuditPersistenceConfiguration.class);
+            context.register(AuditDatabaseConfiguration.class, AuditPersistenceConfiguration.class);
             context.refresh();
         } catch (RuntimeException e) {
             close();
@@ -55,7 +54,7 @@ public final class TestSchema implements AutoCloseable {
     }
 
     public EntityManagerFactory entityManagerFactory() {
-        return context.getBean("auditEntityManagerFactory", EntityManagerFactory.class);
+        return context.getBean(EntityManagerFactory.class);
     }
 
     public boolean isBlockingAnotherConnection(int backendPid) {

@@ -1,5 +1,6 @@
 package org.kidekdev.springaudit.demo.delivery;
 
+import jakarta.persistence.EntityManagerFactory;
 import org.junit.jupiter.api.Test;
 import org.kidekdev.springaudit.demo.AuditDemoApplication;
 import org.kidekdev.springaudit.demo.dto.CreateConsentEvent;
@@ -38,7 +39,7 @@ class AuditKafkaBackupIT {
             var second = event();
             try (var app = kafkaApp(topic, group)) {
                 assertInstanceOf(KafkaAuditBackupServiceImpl.class, app.getBean(AuditBackupService.class));
-                assertFalse(app.containsBean("auditEntityManagerFactory"));
+                assertTrue(app.getBeansOfType(EntityManagerFactory.class).isEmpty());
                 assertTrue(app.getBeansOfType(AuditRepository.class).isEmpty());
 
                 var audit = app.getBean(AuditService.class);

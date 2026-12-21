@@ -6,10 +6,8 @@ import org.kidekdev.springaudit.enums.BackupMode;
 import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.NestedConfigurationProperty;
-import org.springframework.util.StringUtils;
 
 import java.time.Duration;
-import java.util.Set;
 
 @Getter
 @Setter
@@ -30,9 +28,6 @@ public class AuditProperties {
     private Duration ingressPollInterval = Duration.ofSeconds(1);
     private Duration lease = Duration.ofSeconds(30);
     private Duration shutdownTimeout = Duration.ofSeconds(30);
-    private String databaseSchema = "public";
-    private String schemaAction = "validate";
-    private int jdbcBatchSize = 32;
 
     void validate() {
         if (capacity < 1 || batchSize < 1 || ingressFlushThreshold < 0 || ingressFlushThreshold > capacity) {
@@ -44,12 +39,8 @@ public class AuditProperties {
         if (ingressPollInterval.toMillis() < 1) {
             throw new IllegalArgumentException("audit.ingress-poll-interval must be at least 1ms");
         }
-    }
-
-    void validateDatabase() {
-        if (!StringUtils.hasText(databaseSchema) || !Set.of("validate", "update", "none").contains(schemaAction)
-                || jdbcBatchSize < 1 || lease.compareTo(Duration.ofSeconds(20)) < 0) {
-            throw new IllegalArgumentException("Invalid audit database settings");
+        if (backupMode == BackupMode.DB && lease.compareTo(Duration.ofSeconds(20)) < 0) {
+            throw new IllegalArgumentException("audit.lease must be at least 20s in DB mode");
         }
     }
 }

@@ -6,7 +6,6 @@ import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.QueryHints;
-import org.springframework.data.repository.NoRepositoryBean;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 
@@ -18,7 +17,6 @@ import java.util.UUID;
 import static org.hibernate.jpa.HibernateHints.HINT_FOLLOW_ON_LOCKING;
 import static org.hibernate.jpa.SpecHints.HINT_SPEC_LOCK_TIMEOUT;
 
-@NoRepositoryBean
 public interface AuditEventJpaRepository extends Repository<AuditEventEntity, UUID> {
     List<AuditEventEntity> saveAll(Iterable<AuditEventEntity> entities);
 
