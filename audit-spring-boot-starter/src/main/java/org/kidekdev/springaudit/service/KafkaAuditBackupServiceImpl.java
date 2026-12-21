@@ -3,6 +3,7 @@ package org.kidekdev.springaudit.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.kidekdev.springaudit.config.ConditionOnAuditEnabled;
 import org.kidekdev.springaudit.enums.Lane;
@@ -30,6 +31,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.IntConsumer;
 
+@Slf4j
 @Service
 @ConditionOnAuditEnabled
 @ConditionalOnProperty(prefix = "audit", name = "backup-mode", havingValue = "kafka")
@@ -114,6 +116,8 @@ public final class KafkaAuditBackupServiceImpl implements AuditBackupService {
 
     @Override
     public void awaitRecovery(Duration timeout) throws InterruptedException {
-        recoveryStopped.await(timeout.toNanos(), TimeUnit.NANOSECONDS);
+        if (!recoveryStopped.await(timeout.toNanos(), TimeUnit.NANOSECONDS)) {
+            log.warn("Backup Kafka consumer did not stop within {}", timeout);
+        }
     }
 }

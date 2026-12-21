@@ -29,8 +29,8 @@ final class AuditStatistics {
         counters.get(counter).increment();
     }
 
-    void add(AuditCounter counter, long amount) {
-        counters.get(counter).add(amount);
+    void addRecovered(long amount) {
+        counters.get(RECOVERED).add(amount);
     }
 
     AuditStats snapshot(int pending, int kafkaInFlight) {

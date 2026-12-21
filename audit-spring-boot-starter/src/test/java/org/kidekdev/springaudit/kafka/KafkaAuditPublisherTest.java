@@ -151,9 +151,12 @@ class KafkaAuditPublisherTest {
     }
 
     private static MockProducer<String, JsonNode> producer() {
+        // These serializers hold no resources that need closing in the mock.
+        //noinspection resource
         return new MockProducer<>(false, new StringSerializer(), new JsonSerializer<JsonNode>().noTypeInfo());
     }
 
+    @SuppressWarnings("BusyWait") // The mock is driven asynchronously by the Kafka send executor.
     private static void await(BooleanSupplier condition) throws Exception {
         long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
         while (!condition.getAsBoolean() && System.nanoTime() < deadline) {

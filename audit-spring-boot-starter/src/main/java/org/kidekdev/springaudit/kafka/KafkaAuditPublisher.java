@@ -2,6 +2,7 @@ package org.kidekdev.springaudit.kafka;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import lombok.extern.slf4j.Slf4j;
 import org.kidekdev.springaudit.config.ConditionOnAuditEnabled;
 import org.kidekdev.springaudit.enums.Attempt;
 import org.kidekdev.springaudit.enums.Lane;
@@ -21,6 +22,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static java.util.concurrent.TimeUnit.NANOSECONDS;
 
+@Slf4j
 @ConditionOnAuditEnabled
 public final class KafkaAuditPublisher implements AuditPublisher {
     private final Duration recoveryTimeout;
@@ -181,7 +183,9 @@ public final class KafkaAuditPublisher implements AuditPublisher {
         calls.shutdownNow();
         long deadline = System.nanoTime() + timeout.toNanos();
         try {
-            calls.awaitTermination(timeout.toNanos(), NANOSECONDS);
+            if (!calls.awaitTermination(timeout.toNanos(), NANOSECONDS)) {
+                log.warn("Kafka send executor for topic {} did not stop within {}", template.getDefaultTopic(), timeout);
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {

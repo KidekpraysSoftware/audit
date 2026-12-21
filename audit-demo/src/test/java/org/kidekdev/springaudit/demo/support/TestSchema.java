@@ -11,6 +11,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import javax.sql.DataSource;
 
@@ -38,7 +39,7 @@ public final class TestSchema implements AutoCloseable {
     }
 
     public long count() {
-        return jdbc.queryForObject("select count(*) from " + name + ".audit_event", Long.class);
+        return Objects.requireNonNull(jdbc.queryForObject("select count(*) from " + name + ".audit_event", Long.class));
     }
 
     public Map<UUID, String> bodies() {
@@ -58,11 +59,11 @@ public final class TestSchema implements AutoCloseable {
     }
 
     public boolean isBlockingAnotherConnection(int backendPid) {
-        return jdbc.queryForObject("""
+        return Objects.requireNonNull(jdbc.queryForObject("""
                 select exists (
                     select 1 from pg_stat_activity where ? = any(pg_blocking_pids(pid))
                 )
-                """, Boolean.class, backendPid);
+                """, Boolean.class, backendPid));
     }
 
     public String name() {

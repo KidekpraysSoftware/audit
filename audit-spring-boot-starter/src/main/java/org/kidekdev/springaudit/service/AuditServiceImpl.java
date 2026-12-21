@@ -48,7 +48,6 @@ import static org.kidekdev.springaudit.enums.AuditCounter.DATABASE_BATCHES;
 import static org.kidekdev.springaudit.enums.AuditCounter.DATABASE_FAILURES;
 import static org.kidekdev.springaudit.enums.AuditCounter.KAFKA_ACKNOWLEDGED;
 import static org.kidekdev.springaudit.enums.AuditCounter.KAFKA_FAILURES;
-import static org.kidekdev.springaudit.enums.AuditCounter.RECOVERED;
 import static org.kidekdev.springaudit.enums.AuditCounter.REJECTED;
 import static org.kidekdev.springaudit.enums.Lane.LIVE;
 
@@ -88,7 +87,7 @@ public final class AuditServiceImpl implements AuditService, AutoCloseable {
         this.objectMapper = objectMapper;
         backup = new ArrayBlockingQueue<>(config.getCapacity());
         ingress = new SpringAuditIngress<>(channel, Pending.class);
-        backupService.startRecovery(delivered -> statistics.add(RECOVERED, delivered));
+        backupService.startRecovery(statistics::addRecovered);
         writerTask = writer.submit(this::writeBackup);
     }
 
@@ -197,6 +196,8 @@ public final class AuditServiceImpl implements AuditService, AutoCloseable {
                 if (persist(batch)) {
                     backoff = 100;
                 } else if (accepting) {
+                    // Retry at a bounded backoff while the storage is unavailable.
+                    //noinspection BusyWait
                     Thread.sleep(backoff);
                     backoff = Math.min(1_000, backoff * 2);
                     if (!accepting) {
@@ -222,6 +223,8 @@ public final class AuditServiceImpl implements AuditService, AutoCloseable {
                 return;
             }
             if (!persist(batch)) {
+                // Pause between storage retries within the shutdown deadline.
+                //noinspection BusyWait
                 Thread.sleep(100);
             }
         }
@@ -312,6 +315,8 @@ public final class AuditServiceImpl implements AuditService, AutoCloseable {
             backupService.stopRecovery();
             ingress.clear();
             while (publisher.inFlight() > 0 && System.nanoTime() - waitForKafka < 0) {
+                // In-flight sends may finish asynchronously during the shutdown grace period.
+                //noinspection BusyWait
                 Thread.sleep(10);
             }
         } catch (InterruptedException e) {

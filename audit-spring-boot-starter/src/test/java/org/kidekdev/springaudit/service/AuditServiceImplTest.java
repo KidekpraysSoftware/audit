@@ -29,7 +29,6 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class AuditServiceImplTest {
@@ -157,7 +156,7 @@ class AuditServiceImplTest {
         TestPropertyValues.of("audit.enabled=true").applyTo(context);
         context.register(IntegrationSupport.class);
         context.registerBean("auditService", AuditServiceImpl.class, service,
-                definition -> ((org.springframework.beans.factory.support.AbstractBeanDefinition) definition).setDestroyMethodName(""));
+                definition -> definition.setDestroyMethodName(""));
         context.registerBean("auditIngressConsumer", PollingConsumer.class,
                 () -> context.getBean(AuditServiceImpl.class).ingressConsumer());
         context.refresh();

@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 import java.util.UUID;
 
@@ -86,20 +87,21 @@ public final class AuditRepositoryImpl implements AuditRepository {
         if (outcomes.isEmpty()) {
             return 0;
         }
-        return transactions.execute(status -> {
+        Integer acknowledged = transactions.execute(status -> {
             var rows = events.findClaimed(token, outcomes.keySet());
             Instant now = events.databaseTime();
-            int acknowledged = 0;
+            int deleted = 0;
             for (AuditEventEntity row : rows) {
                 Delivery result = outcomes.get(row.getId());
                 if (result == Delivery.ACKNOWLEDGED) {
                     events.delete(row);
-                    acknowledged++;
+                    deleted++;
                 } else {
                     row.retryAt(now, result == Delivery.FAILED);
                 }
             }
-            return acknowledged;
+            return deleted;
         });
+        return Objects.requireNonNull(acknowledged, "Audit transaction did not return the acknowledged count");
     }
 }

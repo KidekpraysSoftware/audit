@@ -107,6 +107,8 @@ final class RecoveryWorker implements AutoCloseable {
     }
 
     void awaitTermination(Duration timeout) throws InterruptedException {
-        executor.awaitTermination(timeout.toNanos(), TimeUnit.NANOSECONDS);
+        if (!executor.awaitTermination(timeout.toNanos(), TimeUnit.NANOSECONDS)) {
+            log.warn("Database recovery worker did not stop within {}", timeout);
+        }
     }
 }

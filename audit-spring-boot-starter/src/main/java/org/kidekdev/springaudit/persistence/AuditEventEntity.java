@@ -31,7 +31,7 @@ public class AuditEventEntity implements Persistable<UUID> {
     @Column(name = "queued_at", nullable = false, updatable = false)
     private Instant queuedAt;
 
-    // In a claimed row this is the lease deadline. Otherwise it is the next retry time.
+    // This is the lease deadline for a claimed row and the next retry time for a pending row.
     @Column(name = "eligible_at", nullable = false)
     private Instant eligibleAt;
 

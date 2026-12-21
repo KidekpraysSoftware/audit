@@ -2,24 +2,24 @@
 
 Библиотека доставки аудита для Java 21 и Spring Boot 3.5. Входная очередь и опрос реализованы через `QueueChannel` и `PollingConsumer` в контексте приложения Spring Boot.
 
-| Модуль и пакет | Назначение |
-| --- | --- |
+| Модуль и пакет                          | Назначение                                                    |
+|-----------------------------------------|---------------------------------------------------------------|
 | `audit-spring-boot-starter` · `service` | Публичный `AuditService`, пакетная резервная запись и вычитка |
-| `dto` | `AuditEvent`, `AuditMessage`, `AuditStats` и данные вычитки |
-| `enums` | Режимы резервной записи и состояния доставки |
-| `mapper` | Преобразование `AuditEvent` в `AuditMessage` через MapStruct |
-| `config` | Автоконфигурация и настройки Spring Boot |
-| `ingress` | Ограниченный буфер Spring Integration |
-| `kafka` | Отправка в Main и Reserve |
-| `persistence` | Spring Data JPA, сущность аудита и MapStruct |
-| `audit-demo` | Демоприложение с `CreateConsentEvent` и HTTP-заглушкой |
+| `dto`                                   | `AuditEvent`, `AuditMessage`, `AuditStats` и данные вычитки   |
+| `enums`                                 | Режимы резервной записи и состояния доставки                  |
+| `mapper`                                | Преобразование `AuditEvent` в `AuditMessage` через MapStruct  |
+| `config`                                | Автоконфигурация и настройки Spring Boot                      |
+| `ingress`                               | Ограниченный буфер Spring Integration                         |
+| `kafka`                                 | Отправка в Main и Reserve                                     |
+| `persistence`                           | Spring Data JPA, сущность аудита и MapStruct                  |
+| `audit-demo`                            | Демоприложение с `CreateConsentEvent` и HTTP-заглушкой        |
 
 ## Запуск
 
 ```powershell
 docker compose up -d --wait postgres kafka-main kafka-reserve
 mvn package
-java -jar audit-demo/target/audit-demo-0.20.0-SNAPSHOT.jar
+java -jar audit-demo/target/audit-demo-0.21.0-SNAPSHOT.jar
 ```
 
 ```powershell
@@ -33,7 +33,7 @@ HTTP `202` возвращается после Kafka ACK или коммита P
 ```powershell
 docker compose up -d --wait kafka-main kafka-reserve kafka-backup
 mvn package
-java -jar audit-demo/target/audit-demo-0.20.0-SNAPSHOT.jar --audit.backup-mode=kafka
+java -jar audit-demo/target/audit-demo-0.21.0-SNAPSHOT.jar --audit.backup-mode=kafka
 ```
 
 Для четырёх Docker-реплик сначала запустите одну с обновлением схемы. Следующий запуск проверяет уже созданную схему.
@@ -48,13 +48,15 @@ docker compose port --index 1 audit 18080
 
 ## Подключение к микросервису
 
-Установите артефакт в локальный Maven-репозиторий командой `mvn install` и подключите `org.kidekdev:audit-spring-boot-starter:0.20.0-SNAPSHOT`. Для режима `db` микросервис подключает `spring-boot-starter-data-jpa` и драйвер PostgreSQL. Подключение задаётся через `spring.datasource`, настройки Hibernate через `spring.jpa`. Стартер использует Spring Data-репозиторий `AuditEventJpaRepository` и `PlatformTransactionManager` микросервиса.
+Установите артефакт в локальный Maven-репозиторий командой `mvn install` и подключите `org.kidekdev:audit-spring-boot-starter:0.21.0-SNAPSHOT`. Для режима `db` микросервис подключает `spring-boot-starter-data-jpa` и драйвер PostgreSQL. Подключение задаётся через `spring.datasource`, настройки Hibernate через `spring.jpa`. Стартер использует Spring Data-репозиторий `AuditEventJpaRepository` и `PlatformTransactionManager` микросервиса.
 
 Добавьте `org.kidekdev.springaudit.persistence` в существующее сканирование сущностей и репозиториев. Для микросервиса со стандартной JPA-конфигурацией аннотации выглядят так.
 
 ```java
 @EntityScan(basePackageClasses = {MyApplication.class, AuditEventEntity.class})
 @EnableJpaRepositories(basePackageClasses = {MyApplication.class, AuditEventJpaRepository.class})
+class MyApplication {
+}
 ```
 
 При нескольких единицах персистентности зарегистрируйте сущность и репозиторий аудита в одной единице и сделайте её `JpaTransactionManager` основным через `@Primary`. Таблицей `audit_event` управляет микросервис. Настройки `audit.database-schema`, `audit.schema-action` и `audit.jdbc-batch-size` перенесите в `spring.jpa.properties.hibernate.default_schema`, `spring.jpa.hibernate.ddl-auto` и `spring.jpa.properties.hibernate.jdbc.batch_size` соответственно.

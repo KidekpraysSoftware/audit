@@ -149,10 +149,12 @@ public class AuditKafkaConfiguration {
         settings.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, maxBlock);
         settings.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, (int) deliveryTimeout);
         settings.put(ProducerConfig.LINGER_MS_CONFIG, linger);
-        settings.putIfAbsent(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, (int) Math.clamp(deliveryTimeout - linger, 1, 3_000));
+        settings.putIfAbsent(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, Math.clamp(deliveryTimeout - linger, 1, 3_000));
         settings.putIfAbsent(ProducerConfig.BUFFER_MEMORY_CONFIG, 16L * 1024 * 1024);
+        // The Kafka producer owns and closes the serializers supplied by the factory.
+        //noinspection resource
         return new DefaultKafkaProducerFactory<>(
-                settings, new StringSerializer(), new JsonSerializer<JsonNode>().noTypeInfo(), false);
+                settings, StringSerializer::new, () -> new JsonSerializer<JsonNode>().noTypeInfo(), false);
     }
 
     static void requireBootstrapServers(String prefix, String client, Map<String, Object> settings,

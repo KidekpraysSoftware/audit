@@ -3,6 +3,7 @@ package org.kidekdev.springaudit.demo.support;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringDeserializer;
 
@@ -52,7 +53,7 @@ public final class DockerAuditLab {
     public static long committedBackupOffsets(String group) throws Exception {
         try (var backup = admin(BACKUP)) {
             return backup.listConsumerGroupOffsets(group).partitionsToOffsetAndMetadata().get(8, TimeUnit.SECONDS)
-                    .values().stream().mapToLong(offset -> offset.offset()).sum();
+                    .values().stream().mapToLong(OffsetAndMetadata::offset).sum();
         }
     }
 
@@ -105,6 +106,7 @@ public final class DockerAuditLab {
         }
     }
 
+    @SuppressWarnings("BusyWait") // Integration tests sample external Kafka or PostgreSQL state until the deadline.
     public static void eventually(BooleanSupplier condition, Duration wait) throws InterruptedException {
         long deadline = System.nanoTime() + wait.toNanos();
         while (!condition.getAsBoolean()) {
