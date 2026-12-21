@@ -19,7 +19,7 @@
 ```powershell
 docker compose up -d --wait postgres kafka-main kafka-reserve
 mvn package
-java -jar audit-demo/target/audit-demo-0.17.0-SNAPSHOT.jar
+java -jar audit-demo/target/audit-demo-0.18.0-SNAPSHOT.jar
 ```
 
 ```powershell
@@ -33,7 +33,7 @@ HTTP `202` возвращается после Kafka ACK или коммита P
 ```powershell
 docker compose up -d --wait kafka-main kafka-reserve kafka-backup
 mvn package
-java -jar audit-demo/target/audit-demo-0.17.0-SNAPSHOT.jar --audit.backup-mode=kafka
+java -jar audit-demo/target/audit-demo-0.18.0-SNAPSHOT.jar --audit.backup-mode=kafka
 ```
 
 Для четырёх Docker-реплик сначала запустите одну с обновлением схемы. Следующий запуск проверяет уже созданную схему.
@@ -48,7 +48,7 @@ docker compose port --index 1 audit 18080
 
 ## Подключение к микросервису
 
-Установите артефакт в локальный Maven-репозиторий командой `mvn install`. Подключите зависимость `org.kidekdev:audit-spring-boot-starter:0.17.0-SNAPSHOT`. В режиме `db` нужен драйвер PostgreSQL. Стартер использует `DataSource` приложения и создаёт отдельную единицу персистентности JPA для `AuditEventEntity`. Если в приложении несколько источников данных, Spring использует `@Primary`.
+Установите артефакт в локальный Maven-репозиторий командой `mvn install`. Подключите зависимость `org.kidekdev:audit-spring-boot-starter:0.18.0-SNAPSHOT`. В режиме `db` нужен драйвер PostgreSQL. Стартер использует `DataSource` приложения и создаёт отдельную единицу персистентности JPA для `AuditEventEntity`. Если в приложении несколько источников данных, Spring использует `@Primary`.
 
 ```yaml
 audit:

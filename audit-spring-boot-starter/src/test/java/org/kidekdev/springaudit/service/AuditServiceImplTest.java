@@ -63,6 +63,9 @@ class AuditServiceImplTest {
                 assertEquals(1, publisher.sends.get(), "Pressure flush should route the queued events to PostgreSQL");
                 publisher.result.complete(null);
                 inFlight.toCompletableFuture().get(5, TimeUnit.SECONDS);
+                var stats = audit.stats();
+                assertEquals(1, stats.kafkaAcknowledged());
+                assertEquals(events.size(), stats.databaseAccepted());
             } finally {
                 releaseDispatch.countDown();
                 releaseDb.countDown();

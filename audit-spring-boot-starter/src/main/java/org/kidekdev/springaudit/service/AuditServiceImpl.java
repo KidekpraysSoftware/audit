@@ -9,6 +9,7 @@ import org.kidekdev.springaudit.config.AuditProperties;
 import org.kidekdev.springaudit.dto.AuditEvent;
 import org.kidekdev.springaudit.dto.AuditMessage;
 import org.kidekdev.springaudit.dto.AuditStats;
+import org.kidekdev.springaudit.enums.AuditCounter;
 import org.kidekdev.springaudit.enums.BackupMode;
 import org.kidekdev.springaudit.ingress.SpringAuditIngress;
 import org.kidekdev.springaudit.kafka.AuditPublisher;
@@ -38,8 +39,16 @@ import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.LongAdder;
 
+import static org.kidekdev.springaudit.enums.AuditCounter.BACKUP_KAFKA_ACCEPTED;
+import static org.kidekdev.springaudit.enums.AuditCounter.BACKUP_KAFKA_FAILURES;
+import static org.kidekdev.springaudit.enums.AuditCounter.DATABASE_ACCEPTED;
+import static org.kidekdev.springaudit.enums.AuditCounter.DATABASE_BATCHES;
+import static org.kidekdev.springaudit.enums.AuditCounter.DATABASE_FAILURES;
+import static org.kidekdev.springaudit.enums.AuditCounter.KAFKA_ACKNOWLEDGED;
+import static org.kidekdev.springaudit.enums.AuditCounter.KAFKA_FAILURES;
+import static org.kidekdev.springaudit.enums.AuditCounter.RECOVERED;
+import static org.kidekdev.springaudit.enums.AuditCounter.REJECTED;
 import static org.kidekdev.springaudit.enums.Lane.LIVE;
 
 @Slf4j
@@ -61,15 +70,7 @@ public final class AuditServiceImpl implements AuditService, AutoCloseable {
     private final ExecutorService completions = Executors.newVirtualThreadPerTaskExecutor();
     private final Object admission = new Object();
     private final Set<Pending> pending = new HashSet<>();
-    private final LongAdder kafkaAcknowledged = new LongAdder();
-    private final LongAdder databaseAccepted = new LongAdder();
-    private final LongAdder rejected = new LongAdder();
-    private final LongAdder kafkaFailures = new LongAdder();
-    private final LongAdder databaseFailures = new LongAdder();
-    private final LongAdder databaseBatches = new LongAdder();
-    private final LongAdder backupKafkaAccepted = new LongAdder();
-    private final LongAdder backupKafkaFailures = new LongAdder();
-    private final LongAdder recovered = new LongAdder();
+    private final AuditStatistics statistics = new AuditStatistics();
     private volatile boolean accepting = true;
     private volatile boolean flushing;
     private volatile long flushDeadline;
@@ -85,7 +86,7 @@ public final class AuditServiceImpl implements AuditService, AutoCloseable {
         this.objectMapper = objectMapper;
         backup = new ArrayBlockingQueue<>(config.getCapacity());
         ingress = new SpringAuditIngress<>(channel, Pending.class);
-        backupService.startRecovery(recovered::add);
+        backupService.startRecovery(delivered -> statistics.add(RECOVERED, delivered));
         writerTask = writer.submit(this::writeBackup);
     }
 
@@ -101,19 +102,19 @@ public final class AuditServiceImpl implements AuditService, AutoCloseable {
             AuditMessage message = auditMessageMapper.toMessage(event);
             entry = new Pending(message.getId(), toPayload(message), new CompletableFuture<>());
         } catch (JsonProcessingException | RuntimeException e) {
-            rejected.increment();
+            statistics.increment(REJECTED);
             return CompletableFuture.failedStage(e);
         }
         synchronized (admission) {
             if (!accepting || pending.size() >= config.getCapacity()) {
-                rejected.increment();
+                statistics.increment(REJECTED);
                 return CompletableFuture.failedStage(new RejectedExecutionException(
                         accepting ? "Audit capacity exhausted" : "Audit service is stopping"));
             }
             pending.add(entry);
             if (!ingress.offer(entry)) {
                 pending.remove(entry);
-                rejected.increment();
+                statistics.increment(REJECTED);
                 return CompletableFuture.failedStage(new RejectedExecutionException("Audit ingress is full"));
             }
         }
@@ -131,9 +132,7 @@ public final class AuditServiceImpl implements AuditService, AutoCloseable {
     @Override
     public AuditStats stats() {
         synchronized (admission) {
-            return new AuditStats(kafkaAcknowledged.sum(), databaseAccepted.sum(), rejected.sum(),
-                    kafkaFailures.sum(), databaseFailures.sum(), databaseBatches.sum(), recovered.sum(),
-                    pending.size(), publisher.inFlight(), backupKafkaAccepted.sum(), backupKafkaFailures.sum());
+            return statistics.snapshot(pending.size(), publisher.inFlight());
         }
     }
 
@@ -164,7 +163,7 @@ public final class AuditServiceImpl implements AuditService, AutoCloseable {
             }
             send.get().whenComplete((ignored, error) -> {
                 if (error == null) {
-                    acknowledge(entry, kafkaAcknowledged);
+                    acknowledge(entry, KAFKA_ACKNOWLEDGED);
                 } else {
                     failToBackup(entry);
                 }
@@ -175,7 +174,7 @@ public final class AuditServiceImpl implements AuditService, AutoCloseable {
     }
 
     private void failToBackup(Pending entry) {
-        kafkaFailures.increment();
+        statistics.increment(KAFKA_FAILURES);
         // The shutdown snapshot already owns every pending event once flushing begins.
         if (!flushing) {
             backup.add(entry);
@@ -239,15 +238,15 @@ public final class AuditServiceImpl implements AuditService, AutoCloseable {
                 batch.forEach(entry -> failKafkaBackup(entry, e));
                 return true;
             }
-            databaseFailures.increment();
+            statistics.increment(DATABASE_FAILURES);
             log.debug("Audit backup write failed: {}", e.getClass().getSimpleName());
             return false;
         }
         if (kafkaBackup) {
             awaitKafkaBackup(batch, results);
         } else {
-            databaseBatches.increment();
-            batch.forEach(entry -> acknowledge(entry, databaseAccepted));
+            statistics.increment(DATABASE_BATCHES);
+            batch.forEach(entry -> acknowledge(entry, DATABASE_ACCEPTED));
         }
         return true;
     }
@@ -256,7 +255,7 @@ public final class AuditServiceImpl implements AuditService, AutoCloseable {
             throws InterruptedException {
         var writes = batch.stream().map(entry -> results.get(entry.id()).handle((ignored, error) -> {
             if (error == null) {
-                acknowledge(entry, backupKafkaAccepted);
+                acknowledge(entry, BACKUP_KAFKA_ACCEPTED);
             } else {
                 failKafkaBackup(entry, error);
             }
@@ -272,7 +271,7 @@ public final class AuditServiceImpl implements AuditService, AutoCloseable {
     private void failKafkaBackup(Pending entry, Throwable error) {
         synchronized (admission) {
             if (pending.remove(entry)) {
-                backupKafkaFailures.increment();
+                statistics.increment(BACKUP_KAFKA_FAILURES);
                 Throwable cause = error instanceof CompletionException && error.getCause() != null ? error.getCause() : error;
                 var failure = new IllegalStateException("Audit message could not be saved to backup Kafka: " + entry.id(), cause);
                 log.error("{} ({})", failure.getMessage(), cause.getClass().getSimpleName());
@@ -281,10 +280,10 @@ public final class AuditServiceImpl implements AuditService, AutoCloseable {
         }
     }
 
-    private void acknowledge(Pending entry, LongAdder counter) {
+    private void acknowledge(Pending entry, AuditCounter counter) {
         synchronized (admission) {
             if (pending.remove(entry)) {
-                counter.increment();
+                statistics.increment(counter);
                 // Client continuations run separately from Kafka callbacks and the backup writer.
                 completions.execute(() -> entry.receipt().complete(null));
             }
