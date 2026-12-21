@@ -1,7 +1,6 @@
 package org.kidekdev.springaudit.service;
 
 import org.kidekdev.springaudit.dto.AuditEvent;
-import org.kidekdev.springaudit.dto.AuditMessage;
 
 import java.time.Instant;
 import java.util.Map;
@@ -13,7 +12,7 @@ final class TestAuditEvent extends AuditEvent {
     }
 
     @Override
-    public AuditMessage toMessage() {
-        return new AuditMessage(id(), getOccurredAt(), getType(), Map.of());
+    public Map<String, String> toParams() {
+        return Map.of();
     }
 }

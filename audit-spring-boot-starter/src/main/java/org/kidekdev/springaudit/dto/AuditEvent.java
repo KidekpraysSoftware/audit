@@ -4,6 +4,7 @@ import lombok.Getter;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -33,5 +34,6 @@ public abstract class AuditEvent {
         return id;
     }
 
-    public abstract AuditMessage toMessage();
+    /** Returns the event-specific parameters, or an empty map if the event has none. */
+    public abstract Map<String, String> toParams();
 }

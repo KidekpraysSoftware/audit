@@ -1,5 +1,6 @@
 package org.kidekdev.springaudit.config;
 
+import org.kidekdev.springaudit.mapper.AuditMessageMapperImpl;
 import org.kidekdev.springaudit.service.AuditBackupServiceImpl;
 import org.kidekdev.springaudit.service.AuditServiceImpl;
 import org.kidekdev.springaudit.service.KafkaAuditBackupServiceImpl;
@@ -19,8 +20,8 @@ import org.springframework.integration.endpoint.PollingConsumer;
         IntegrationAutoConfiguration.class, KafkaAutoConfiguration.class})
 @ConditionalOnProperty(prefix = "audit", name = "enabled", havingValue = "true")
 @EnableConfigurationProperties(AuditProperties.class)
-@Import({AuditKafkaConfiguration.class, AuditPersistenceConfiguration.class, AuditServiceImpl.class,
-        AuditBackupServiceImpl.class, KafkaAuditBackupServiceImpl.class})
+@Import({AuditKafkaConfiguration.class, AuditPersistenceConfiguration.class, AuditMessageMapperImpl.class,
+        AuditServiceImpl.class, AuditBackupServiceImpl.class, KafkaAuditBackupServiceImpl.class})
 public class AuditAutoConfiguration {
     @Bean
     QueueChannel auditIngressChannel(AuditProperties settings) {

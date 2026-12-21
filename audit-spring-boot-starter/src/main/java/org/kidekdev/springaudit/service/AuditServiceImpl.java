@@ -7,10 +7,12 @@ import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.kidekdev.springaudit.config.AuditProperties;
 import org.kidekdev.springaudit.dto.AuditEvent;
+import org.kidekdev.springaudit.dto.AuditMessage;
 import org.kidekdev.springaudit.dto.AuditStats;
 import org.kidekdev.springaudit.enums.BackupMode;
 import org.kidekdev.springaudit.ingress.SpringAuditIngress;
 import org.kidekdev.springaudit.kafka.AuditPublisher;
+import org.kidekdev.springaudit.mapper.AuditMessageMapper;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.integration.channel.QueueChannel;
 import org.springframework.integration.endpoint.PollingConsumer;
@@ -49,6 +51,7 @@ public final class AuditServiceImpl implements AuditService, AutoCloseable {
     private final AuditBackupService backupService;
     private final AuditPublisher publisher;
     private final boolean kafkaBackup;
+    private final AuditMessageMapper auditMessageMapper;
     private final ObjectMapper objectMapper;
     private final SpringAuditIngress<Pending> ingress;
     private final ArrayBlockingQueue<Pending> backup;
@@ -72,11 +75,13 @@ public final class AuditServiceImpl implements AuditService, AutoCloseable {
     private volatile long flushDeadline;
 
     public AuditServiceImpl(AuditProperties config, AuditBackupService backupService, AuditPublisher publisher,
+                            AuditMessageMapper auditMessageMapper,
                             @Qualifier("auditIngressChannel") QueueChannel channel, ObjectMapper objectMapper) {
         this.config = config;
         this.backupService = backupService;
         this.publisher = publisher;
         kafkaBackup = config.getBackupMode() == BackupMode.KAFKA;
+        this.auditMessageMapper = auditMessageMapper;
         this.objectMapper = objectMapper;
         backup = new ArrayBlockingQueue<>(config.getCapacity());
         ingress = new SpringAuditIngress<>(channel, Pending.class);
@@ -93,7 +98,8 @@ public final class AuditServiceImpl implements AuditService, AutoCloseable {
         Objects.requireNonNull(event);
         Pending entry;
         try {
-            entry = new Pending(event.id(), toPayload(event), new CompletableFuture<>());
+            AuditMessage message = auditMessageMapper.toMessage(event);
+            entry = new Pending(message.getId(), toPayload(message), new CompletableFuture<>());
         } catch (JsonProcessingException | RuntimeException e) {
             rejected.increment();
             return CompletableFuture.failedStage(e);
@@ -114,11 +120,7 @@ public final class AuditServiceImpl implements AuditService, AutoCloseable {
         return entry.receipt().minimalCompletionStage();
     }
 
-    private JsonNode toPayload(AuditEvent event) throws JsonProcessingException {
-        var message = event.toMessage();
-        if (!event.id().equals(message.getId())) {
-            throw new IllegalArgumentException("Audit message must use the event UUID");
-        }
+    private JsonNode toPayload(AuditMessage message) throws JsonProcessingException {
         JsonNode payload = objectMapper.valueToTree(message);
         if (objectMapper.writeValueAsBytes(payload).length > MAX_MESSAGE_BYTES) {
             throw new IllegalArgumentException("Audit message exceeds 64 KiB");

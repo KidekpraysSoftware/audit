@@ -7,6 +7,7 @@
 | `audit-spring-boot-starter` · `service` | Публичный `AuditService`, пакетная резервная запись и вычитка |
 | `dto` | `AuditEvent`, `AuditMessage`, `AuditStats` и данные вычитки |
 | `enums` | Режимы резервной записи и состояния доставки |
+| `mapper` | Преобразование `AuditEvent` в `AuditMessage` через MapStruct |
 | `config` | Автоконфигурация и настройки Spring Boot |
 | `ingress` | Ограниченный буфер Spring Integration |
 | `kafka` | Отправка в Main и Reserve |
@@ -18,7 +19,7 @@
 ```powershell
 docker compose up -d --wait postgres kafka-main kafka-reserve
 mvn package
-java -jar audit-demo/target/audit-demo-0.16.0-SNAPSHOT.jar
+java -jar audit-demo/target/audit-demo-0.17.0-SNAPSHOT.jar
 ```
 
 ```powershell
@@ -32,7 +33,7 @@ HTTP `202` возвращается после Kafka ACK или коммита P
 ```powershell
 docker compose up -d --wait kafka-main kafka-reserve kafka-backup
 mvn package
-java -jar audit-demo/target/audit-demo-0.16.0-SNAPSHOT.jar --audit.backup-mode=kafka
+java -jar audit-demo/target/audit-demo-0.17.0-SNAPSHOT.jar --audit.backup-mode=kafka
 ```
 
 Для четырёх Docker-реплик сначала запустите одну с обновлением схемы. Следующий запуск проверяет уже созданную схему.
@@ -47,7 +48,7 @@ docker compose port --index 1 audit 18080
 
 ## Подключение к микросервису
 
-Установите артефакт в локальный Maven-репозиторий командой `mvn install`. Подключите зависимость `org.kidekdev:audit-spring-boot-starter:0.16.0-SNAPSHOT`. В режиме `db` нужен драйвер PostgreSQL. Стартер использует `DataSource` приложения и создаёт отдельную единицу персистентности JPA для `AuditEventEntity`. Если в приложении несколько источников данных, Spring использует `@Primary`.
+Установите артефакт в локальный Maven-репозиторий командой `mvn install`. Подключите зависимость `org.kidekdev:audit-spring-boot-starter:0.17.0-SNAPSHOT`. В режиме `db` нужен драйвер PostgreSQL. Стартер использует `DataSource` приложения и создаёт отдельную единицу персистентности JPA для `AuditEventEntity`. Если в приложении несколько источников данных, Spring использует `@Primary`.
 
 ```yaml
 audit:
@@ -86,13 +87,13 @@ audit:
 
 Для плановой смены режима сначала вычитайте текущую очередь, затем остановите поды старого режима и запустите их с новым значением. События, оставшиеся в прежнем хранилище, продолжат обрабатываться при следующем запуске соответствующего режима.
 
-Внедрите `org.kidekdev.springaudit.service.AuditService` и передайте неизменяемое событие, унаследованное от `org.kidekdev.springaudit.dto.AuditEvent`. В `toMessage()` создайте `AuditMessage` с UUID исходного события. Специфичные поля события передайте через `params` типа `Map<String, String>`.
+Внедрите `org.kidekdev.springaudit.service.AuditService` и передайте неизменяемое событие, унаследованное от `org.kidekdev.springaudit.dto.AuditEvent`. Каждый тип события реализует `toParams()` и возвращает свои поля в `Map<String, String>`. Если дополнительных полей нет, верните `Map.of()`.
 
 ```java
 CompletionStage<Void> receipt = auditService.audit(event);
 ```
 
-Вызов помещает событие в память и возвращает подтверждение, которое завершается асинхронно. При переполнении буфера или закрытом приёме stage завершается исключением. Не ждите `receipt` на рабочем потоке микросервиса, если ответ не зависит от подтверждения аудита. При неизвестном результате повторите исходное событие с прежним UUID.
+При приёме MapStruct создаёт `AuditMessage` из общих полей `id`, `occurredAt`, `type` и результата `toParams()`. В очередь попадает JSON этого сообщения. Вызов возвращает подтверждение, которое завершается асинхронно. При переполнении буфера или закрытом приёме stage завершается исключением. Не ждите `receipt` на рабочем потоке микросервиса, если ответ не зависит от подтверждения аудита. При неизвестном результате повторите исходное событие с прежним UUID.
 
 `ObjectMapper` из контекста микросервиса преобразует `AuditMessage` в `JsonNode`. Сообщение передаётся в `KafkaTemplate<String, JsonNode>` с UUID в качестве ключа и без заголовков. Для Main и Reserve стартер регистрирует отдельные бины `mainKafkaTemplate` и `reserveKafkaTemplate`. В демо `consentId` находится в `params`. При резервной записи JSON сохраняется как строка `audit_event.body`, а при вычитке снова преобразуется в `JsonNode`.
 

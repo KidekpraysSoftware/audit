@@ -8,6 +8,7 @@ import org.kidekdev.springaudit.config.AuditProperties;
 import org.kidekdev.springaudit.dto.AuditEvent;
 import org.kidekdev.springaudit.enums.BackupMode;
 import org.kidekdev.springaudit.kafka.AuditPublisher;
+import org.kidekdev.springaudit.mapper.AuditMessageMapperImpl;
 import org.kidekdev.springaudit.persistence.AuditRepository;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.integration.channel.QueueChannel;
@@ -112,7 +113,7 @@ class AuditServiceImplTest {
         var first = new TestAuditEvent();
         var second = new TestAuditEvent();
         CompletionStage<Void> shutdownReceipt;
-        try (var context = context(() -> new AuditServiceImpl(config, backup, publisher,
+        try (var context = context(() -> new AuditServiceImpl(config, backup, publisher, new AuditMessageMapperImpl(),
                 new QueueChannel(config.getCapacity()), objectMapper))) {
             var audit = context.getBean(AuditService.class);
             shutdownReceipt = audit.audit(inFlight);
@@ -143,7 +144,7 @@ class AuditServiceImplTest {
         config.setShutdownTimeout(Duration.ofSeconds(2));
         var objectMapper = JsonMapper.builder().addModule(new JavaTimeModule()).build();
         var backup = new AuditBackupServiceImpl(db, publisher, objectMapper, config);
-        return context(() -> new AuditServiceImpl(config, backup, publisher,
+        return context(() -> new AuditServiceImpl(config, backup, publisher, new AuditMessageMapperImpl(),
                 new QueueChannel(config.getCapacity()), objectMapper));
     }
 
