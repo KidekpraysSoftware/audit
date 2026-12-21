@@ -1,7 +1,13 @@
-package org.kidekdev.springaudit.delivery;
+package org.kidekdev.springaudit.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.kidekdev.springaudit.config.AuditProperties;
+import org.kidekdev.springaudit.enums.Lane;
+import org.kidekdev.springaudit.kafka.AuditPublisher;
+import org.kidekdev.springaudit.persistence.AuditRepository;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -12,19 +18,21 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.IntConsumer;
 
-public final class DatabaseAuditBackupService implements AuditBackupService {
+@Service
+@ConditionalOnProperty(prefix = "audit", name = "backup-mode", havingValue = "db", matchIfMissing = true)
+public final class AuditBackupServiceImpl implements AuditBackupService {
     private final AuditRepository repository;
     private final AuditPublisher publisher;
-    private final ObjectMapper json;
+    private final ObjectMapper objectMapper;
     private final Duration lease;
     private RecoveryWorker recovery;
 
-    public DatabaseAuditBackupService(AuditRepository repository, AuditPublisher publisher,
-                                      ObjectMapper json, Duration lease) {
+    public AuditBackupServiceImpl(AuditRepository repository, AuditPublisher publisher,
+                                  ObjectMapper objectMapper, AuditProperties settings) {
         this.repository = repository;
         this.publisher = publisher;
-        this.json = json;
-        this.lease = lease;
+        this.objectMapper = objectMapper;
+        lease = settings.getLease();
     }
 
     @Override
@@ -43,7 +51,7 @@ public final class DatabaseAuditBackupService implements AuditBackupService {
 
     @Override
     public void startRecovery(IntConsumer onDelivered) {
-        recovery = new RecoveryWorker(repository, publisher, json, lease, onDelivered);
+        recovery = new RecoveryWorker(repository, publisher, objectMapper, lease, onDelivered);
         recovery.start();
     }
 

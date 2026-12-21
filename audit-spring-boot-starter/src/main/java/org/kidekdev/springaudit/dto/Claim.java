@@ -1,4 +1,4 @@
-package org.kidekdev.springaudit.delivery;
+package org.kidekdev.springaudit.dto;
 
 import java.util.Map;
 import java.util.UUID;

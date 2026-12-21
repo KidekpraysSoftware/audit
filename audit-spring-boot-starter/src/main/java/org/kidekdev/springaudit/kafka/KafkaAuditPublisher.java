@@ -2,8 +2,8 @@ package org.kidekdev.springaudit.kafka;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
-import org.kidekdev.springaudit.delivery.AuditPublisher;
-import org.kidekdev.springaudit.delivery.Lane;
+import org.kidekdev.springaudit.enums.Attempt;
+import org.kidekdev.springaudit.enums.Lane;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.kafka.KafkaException;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;

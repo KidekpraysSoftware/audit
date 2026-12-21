@@ -1,16 +1,18 @@
-package org.kidekdev.springaudit.kafka;
+package org.kidekdev.springaudit.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.kidekdev.springaudit.delivery.AuditBackupService;
-import org.kidekdev.springaudit.delivery.AuditPublisher;
-import org.kidekdev.springaudit.delivery.Lane;
+import org.kidekdev.springaudit.enums.Lane;
+import org.kidekdev.springaudit.kafka.AuditPublisher;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.AcknowledgingMessageListener;
 import org.springframework.kafka.listener.KafkaMessageListenerContainer;
 import org.springframework.kafka.support.Acknowledgment;
+import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -27,21 +29,24 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.IntConsumer;
 
-public final class KafkaAuditBackupService implements AuditBackupService {
+@Service
+@ConditionalOnProperty(prefix = "audit", name = "backup-mode", havingValue = "kafka")
+public final class KafkaAuditBackupServiceImpl implements AuditBackupService {
     private final KafkaTemplate<String, JsonNode> template;
     private final KafkaMessageListenerContainer<String, String> consumer;
     private final AuditPublisher publisher;
-    private final ObjectMapper json;
+    private final ObjectMapper objectMapper;
     private final Executor writes;
     private final CountDownLatch recoveryStopped = new CountDownLatch(1);
 
-    public KafkaAuditBackupService(KafkaTemplate<String, JsonNode> template,
-                                   KafkaMessageListenerContainer<String, String> consumer,
-                                   AuditPublisher publisher, ObjectMapper json, Executor writes) {
+    public KafkaAuditBackupServiceImpl(@Qualifier("backupKafkaTemplate") KafkaTemplate<String, JsonNode> template,
+                                       @Qualifier("backupKafkaConsumer") KafkaMessageListenerContainer<String, String> consumer,
+                                       AuditPublisher publisher, ObjectMapper objectMapper,
+                                       @Qualifier("backupKafkaExecutor") Executor writes) {
         this.template = template;
         this.consumer = consumer;
         this.publisher = publisher;
-        this.json = json;
+        this.objectMapper = objectMapper;
         this.writes = writes;
     }
 
@@ -78,7 +83,7 @@ public final class KafkaAuditBackupService implements AuditBackupService {
         JsonNode payload;
         try {
             id = UUID.fromString(record.key());
-            payload = json.readTree(record.value());
+            payload = objectMapper.readTree(record.value());
             if (payload == null || !payload.isObject()) {
                 throw new IllegalArgumentException("Expected an audit JSON object");
             }

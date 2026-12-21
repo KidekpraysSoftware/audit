@@ -2,6 +2,7 @@ package org.kidekdev.springaudit.config;
 
 import lombok.Getter;
 import lombok.Setter;
+import org.kidekdev.springaudit.enums.BackupMode;
 import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.NestedConfigurationProperty;
@@ -14,8 +15,6 @@ import java.util.Set;
 @Setter
 @ConfigurationProperties("audit")
 public class AuditProperties {
-    public enum BackupMode { DB, KAFKA }
-
     private boolean enabled;
     private BackupMode backupMode = BackupMode.DB;
     @NestedConfigurationProperty

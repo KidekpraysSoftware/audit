@@ -1,6 +1,7 @@
 package org.kidekdev.springaudit.demo.consent;
 
-import org.kidekdev.springaudit.api.AuditService;
+import org.kidekdev.springaudit.demo.dto.CreateConsentEvent;
+import org.kidekdev.springaudit.service.AuditService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;

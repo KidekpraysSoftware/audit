@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.kidekdev.springaudit.delivery.Lane.LIVE;
+import static org.kidekdev.springaudit.enums.Lane.LIVE;
 
 class KafkaAuditPublisherTest {
     private final MockProducer<String, JsonNode> main = producer();
@@ -42,7 +42,7 @@ class KafkaAuditPublisherTest {
     private final Duration recoveryTimeout = Duration.ofSeconds(17);
     private final List<TestKafkaProducerFactory> factories = new ArrayList<>();
     private final UUID id = UUID.randomUUID();
-    private final JsonNode payload = JsonNodeFactory.instance.objectNode().put("serviceName", "согласия");
+    private final JsonNode payload = JsonNodeFactory.instance.objectNode().put("type", "consent-created");
 
     @AfterEach
     void closeProducers() {

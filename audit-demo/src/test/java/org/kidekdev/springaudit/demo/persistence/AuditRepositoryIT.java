@@ -4,9 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import jakarta.persistence.LockModeType;
 import org.junit.jupiter.api.Test;
-import org.kidekdev.springaudit.delivery.Claim;
 import org.kidekdev.springaudit.demo.support.DockerAuditLab;
 import org.kidekdev.springaudit.demo.support.TestSchema;
+import org.kidekdev.springaudit.dto.Claim;
 import org.kidekdev.springaudit.persistence.AuditEntityMapperImpl;
 import org.kidekdev.springaudit.persistence.AuditEventEntity;
 
@@ -27,8 +27,8 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.kidekdev.springaudit.delivery.Delivery.ACKNOWLEDGED;
-import static org.kidekdev.springaudit.delivery.Delivery.FAILED;
+import static org.kidekdev.springaudit.enums.Delivery.ACKNOWLEDGED;
+import static org.kidekdev.springaudit.enums.Delivery.FAILED;
 
 class AuditRepositoryIT {
     @Test

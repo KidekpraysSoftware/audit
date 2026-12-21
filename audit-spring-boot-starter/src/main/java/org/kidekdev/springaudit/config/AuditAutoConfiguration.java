@@ -1,12 +1,8 @@
 package org.kidekdev.springaudit.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import org.kidekdev.springaudit.delivery.AuditBackupService;
-import org.kidekdev.springaudit.delivery.AuditDelivery;
-import org.kidekdev.springaudit.kafka.KafkaAuditPublisher;
-import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.beans.factory.annotation.Value;
+import org.kidekdev.springaudit.service.AuditBackupServiceImpl;
+import org.kidekdev.springaudit.service.AuditServiceImpl;
+import org.kidekdev.springaudit.service.KafkaAuditBackupServiceImpl;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.data.jpa.JpaRepositoriesAutoConfiguration;
@@ -23,7 +19,8 @@ import org.springframework.integration.endpoint.PollingConsumer;
         IntegrationAutoConfiguration.class, KafkaAutoConfiguration.class})
 @ConditionalOnProperty(prefix = "audit", name = "enabled", havingValue = "true")
 @EnableConfigurationProperties(AuditProperties.class)
-@Import({AuditKafkaConfiguration.class, AuditDatabaseBackupConfiguration.class, AuditKafkaBackupConfiguration.class})
+@Import({AuditKafkaConfiguration.class, AuditPersistenceConfiguration.class, AuditServiceImpl.class,
+        AuditBackupServiceImpl.class, KafkaAuditBackupServiceImpl.class})
 public class AuditAutoConfiguration {
     @Bean
     QueueChannel auditIngressChannel(AuditProperties settings) {
@@ -31,17 +28,8 @@ public class AuditAutoConfiguration {
         return new QueueChannel(settings.getCapacity());
     }
 
-    @Bean(destroyMethod = "")
-    AuditDelivery auditService(AuditProperties settings, AuditBackupService backupService,
-                               @Qualifier("auditIngressChannel") QueueChannel ingress, ObjectMapper json,
-                               KafkaAuditPublisher publisher,
-                               @Value("${spring.application.name:application}") String serviceName) {
-        var auditJson = json.copy().disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-        return new AuditDelivery(settings, backupService, publisher, ingress, auditJson, serviceName);
-    }
-
     @Bean
-    PollingConsumer auditIngressConsumer(AuditDelivery service) {
+    PollingConsumer auditIngressConsumer(AuditServiceImpl service) {
         return service.ingressConsumer();
     }
 }

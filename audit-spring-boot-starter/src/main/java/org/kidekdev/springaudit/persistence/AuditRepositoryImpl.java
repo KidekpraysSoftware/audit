@@ -1,9 +1,8 @@
 package org.kidekdev.springaudit.persistence;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import org.kidekdev.springaudit.delivery.AuditRepository;
-import org.kidekdev.springaudit.delivery.Claim;
-import org.kidekdev.springaudit.delivery.Delivery;
+import org.kidekdev.springaudit.dto.Claim;
+import org.kidekdev.springaudit.enums.Delivery;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Limit;
@@ -20,12 +19,12 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
 
-public final class JpaAuditRepository implements AuditRepository {
+public final class AuditRepositoryImpl implements AuditRepository {
     private final AuditEventJpaRepository events;
     private final TransactionTemplate transactions;
     private final AuditEntityMapper mapper;
 
-    public JpaAuditRepository(AuditEventJpaRepository events, PlatformTransactionManager transactionManager,
+    public AuditRepositoryImpl(AuditEventJpaRepository events, PlatformTransactionManager transactionManager,
                               AuditEntityMapper mapper) {
         this.events = events;
         this.mapper = mapper;

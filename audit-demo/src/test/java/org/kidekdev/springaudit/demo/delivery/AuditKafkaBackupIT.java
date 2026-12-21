@@ -1,14 +1,14 @@
 package org.kidekdev.springaudit.demo.delivery;
 
 import org.junit.jupiter.api.Test;
-import org.kidekdev.springaudit.api.AuditService;
-import org.kidekdev.springaudit.delivery.AuditBackupService;
-import org.kidekdev.springaudit.delivery.AuditRepository;
 import org.kidekdev.springaudit.demo.AuditDemoApplication;
-import org.kidekdev.springaudit.demo.consent.CreateConsentEvent;
+import org.kidekdev.springaudit.demo.dto.CreateConsentEvent;
 import org.kidekdev.springaudit.demo.support.DockerAuditLab;
 import org.kidekdev.springaudit.demo.support.TestSchema;
-import org.kidekdev.springaudit.kafka.KafkaAuditBackupService;
+import org.kidekdev.springaudit.persistence.AuditRepository;
+import org.kidekdev.springaudit.service.AuditBackupService;
+import org.kidekdev.springaudit.service.AuditService;
+import org.kidekdev.springaudit.service.KafkaAuditBackupServiceImpl;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -37,7 +37,7 @@ class AuditKafkaBackupIT {
             var first = event();
             var second = event();
             try (var app = kafkaApp(topic, group)) {
-                assertInstanceOf(KafkaAuditBackupService.class, app.getBean(AuditBackupService.class));
+                assertInstanceOf(KafkaAuditBackupServiceImpl.class, app.getBean(AuditBackupService.class));
                 assertFalse(app.containsBean("auditEntityManagerFactory"));
                 assertTrue(app.getBeansOfType(AuditRepository.class).isEmpty());
 

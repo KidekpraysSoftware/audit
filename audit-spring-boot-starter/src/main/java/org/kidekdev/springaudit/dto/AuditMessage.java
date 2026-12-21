@@ -1,5 +1,6 @@
-package org.kidekdev.springaudit.api;
+package org.kidekdev.springaudit.dto;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Getter;
 
@@ -12,18 +13,16 @@ import java.util.UUID;
 public final class AuditMessage {
     @JsonProperty("id")
     private final UUID id;
-    @JsonProperty("serviceName")
-    private final String serviceName;
     @JsonProperty("occurredAt")
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
     private final Instant occurredAt;
     @JsonProperty("type")
     private final String type;
     @JsonProperty("params")
     private final Map<String, String> params;
 
-    public AuditMessage(UUID id, String serviceName, Instant occurredAt, String type, Map<String, String> params) {
+    public AuditMessage(UUID id, Instant occurredAt, String type, Map<String, String> params) {
         this.id = Objects.requireNonNull(id);
-        this.serviceName = Objects.requireNonNull(serviceName);
         this.occurredAt = Objects.requireNonNull(occurredAt);
         this.type = Objects.requireNonNull(type);
         this.params = Map.copyOf(params);

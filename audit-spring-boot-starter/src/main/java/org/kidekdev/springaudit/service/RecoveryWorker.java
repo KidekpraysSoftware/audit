@@ -1,8 +1,12 @@
-package org.kidekdev.springaudit.delivery;
+package org.kidekdev.springaudit.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.extern.slf4j.Slf4j;
+import org.kidekdev.springaudit.enums.Delivery;
+import org.kidekdev.springaudit.kafka.AuditPublisher;
+import org.kidekdev.springaudit.persistence.AuditRepository;
 
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -14,14 +18,13 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.IntConsumer;
 
-import static org.kidekdev.springaudit.delivery.Lane.RECOVERY;
+import static org.kidekdev.springaudit.enums.Lane.RECOVERY;
 
+@Slf4j
 final class RecoveryWorker implements AutoCloseable {
-    private static final System.Logger LOG = System.getLogger(RecoveryWorker.class.getName());
-
     private final AuditRepository repository;
     private final AuditPublisher publisher;
-    private final ObjectMapper json;
+    private final ObjectMapper objectMapper;
     private final Duration lease;
     private final Duration sendTimeout;
     private final IntConsumer onDelivered;
@@ -29,11 +32,11 @@ final class RecoveryWorker implements AutoCloseable {
             Thread.ofPlatform().daemon().name("audit-recovery").factory());
     private long nextPoll;
 
-    RecoveryWorker(AuditRepository repository, AuditPublisher publisher, ObjectMapper json, Duration lease,
+    RecoveryWorker(AuditRepository repository, AuditPublisher publisher, ObjectMapper objectMapper, Duration lease,
                    IntConsumer onDelivered) {
         this.repository = repository;
         this.publisher = publisher;
-        this.json = json;
+        this.objectMapper = objectMapper;
         sendTimeout = publisher.recoveryTimeout();
         Duration minimumLease = sendTimeout.plusSeconds(5);
         this.lease = lease.compareTo(minimumLease) < 0 ? minimumLease : lease;
@@ -66,7 +69,7 @@ final class RecoveryWorker implements AutoCloseable {
                 CompletableFuture.allOf(sends.values().toArray(CompletableFuture[]::new))
                         .get(sendTimeout.toNanos(), TimeUnit.NANOSECONDS);
             } catch (TimeoutException e) {
-                LOG.log(System.Logger.Level.WARNING, "Kafka recovery acknowledgments exceeded the claim send budget");
+                log.warn("Kafka recovery acknowledgments exceeded the claim send budget");
             }
             var outcomes = new LinkedHashMap<UUID, Delivery>();
             sends.forEach((id, result) -> outcomes.put(id, result.getNow(Delivery.FAILED)));
@@ -75,7 +78,7 @@ final class RecoveryWorker implements AutoCloseable {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
             if (!executor.isShutdown()) {
-                LOG.log(System.Logger.Level.WARNING, "Audit recovery failed: {0}", e.getClass().getSimpleName());
+                log.warn("Audit recovery failed: {}", e.getClass().getSimpleName());
                 nextPoll = System.nanoTime() + Duration.ofSeconds(2).toNanos();
             }
         }
@@ -84,12 +87,12 @@ final class RecoveryWorker implements AutoCloseable {
     private CompletableFuture<Delivery> send(UUID id, String body) {
         JsonNode payload;
         try {
-            payload = json.readTree(body);
+            payload = objectMapper.readTree(body);
             if (payload == null || !payload.isObject()) {
                 throw new IllegalArgumentException("Expected an audit JSON object");
             }
         } catch (JsonProcessingException | IllegalArgumentException e) {
-            LOG.log(System.Logger.Level.WARNING, "Invalid stored audit JSON for {0}", id);
+            log.warn("Invalid stored audit JSON for {}", id);
             return CompletableFuture.completedFuture(Delivery.FAILED);
         }
         return publisher.send(id, payload, RECOVERY)

@@ -4,15 +4,15 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.junit.jupiter.api.Test;
-import org.kidekdev.springaudit.api.AuditService;
-import org.kidekdev.springaudit.delivery.AuditBackupService;
-import org.kidekdev.springaudit.delivery.AuditRepository;
-import org.kidekdev.springaudit.delivery.DatabaseAuditBackupService;
 import org.kidekdev.springaudit.demo.AuditDemoApplication;
-import org.kidekdev.springaudit.demo.consent.CreateConsentEvent;
+import org.kidekdev.springaudit.demo.dto.CreateConsentEvent;
 import org.kidekdev.springaudit.demo.support.DockerAuditLab;
 import org.kidekdev.springaudit.demo.support.TestSchema;
 import org.kidekdev.springaudit.kafka.KafkaAuditPublisher;
+import org.kidekdev.springaudit.persistence.AuditRepository;
+import org.kidekdev.springaudit.service.AuditBackupService;
+import org.kidekdev.springaudit.service.AuditBackupServiceImpl;
+import org.kidekdev.springaudit.service.AuditService;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -42,6 +42,7 @@ class AuditFailoverIT {
         try (var schema = new TestSchema();
              var app = new SpringApplicationBuilder(AuditDemoApplication.class).web(WebApplicationType.NONE).run(
                      "--spring.datasource.url=" + TestSchema.JDBC,
+                     "--spring.jackson.serialization.write-dates-as-timestamps=true",
                      "--audit.main-kafka.bootstrap-servers=" + MAIN,
                      "--audit.reserve-kafka.bootstrap-servers=" + RESERVE,
                      "--audit.database-schema=" + schema.name(), "--audit.schema-action=validate",
@@ -52,7 +53,7 @@ class AuditFailoverIT {
                      "--audit.reserve-kafka.producer.properties[max.block.ms]=900",
                      "--audit.main-kafka.producer.properties[delivery.timeout.ms]=2000",
                      "--audit.reserve-kafka.producer.properties[delivery.timeout.ms]=3000")) {
-            assertInstanceOf(DatabaseAuditBackupService.class, app.getBean(AuditBackupService.class));
+            assertInstanceOf(AuditBackupServiceImpl.class, app.getBean(AuditBackupService.class));
             assertFalse(app.containsBean("backupKafkaConsumer"));
             var mainTemplate = app.getBean("mainKafkaTemplate", KafkaTemplate.class);
             var reserveTemplate = app.getBean("reserveKafkaTemplate", KafkaTemplate.class);
@@ -82,18 +83,18 @@ class AuditFailoverIT {
             assertEquals("gzip", mainTemplate.getProducerFactory().getConfigurationProperties()
                     .get(ProducerConfig.COMPRESSION_TYPE_CONFIG));
             AuditService audit = app.getBean(AuditService.class);
-            ObjectMapper json = app.getBean(ObjectMapper.class);
+            ObjectMapper objectMapper = app.getBean(ObjectMapper.class);
             var main = submit(audit);
             var direct = DockerAuditLab.scan(MAIN, topic);
             assertEquals(1, direct.size());
-            assertBody(json, main, direct.get(main.id()));
+            assertBody(objectMapper, main, direct.get(main.id()));
 
             try {
                 DockerAuditLab.stop("kafka-main");
                 var reserve = submit(audit);
                 var fallback = DockerAuditLab.scan(RESERVE, topic);
                 assertEquals(1, fallback.size());
-                assertBody(json, reserve, fallback.get(reserve.id()));
+                assertBody(objectMapper, reserve, fallback.get(reserve.id()));
                 assertEquals(1, mainBreaker.getMetrics().getNumberOfFailedCalls());
                 assertEquals(1, reserveBreaker.getMetrics().getNumberOfSuccessfulCalls());
                 assertEquals(0, audit.stats().databaseAccepted());
@@ -109,7 +110,8 @@ class AuditFailoverIT {
                     receipt.get(20, TimeUnit.SECONDS);
                 }
                 UUID legacyId = UUID.randomUUID();
-                var legacyBody = json.createObjectNode().put("id", legacyId.toString())
+                var legacyBody = objectMapper.createObjectNode().put("id", legacyId.toString())
+                        .put("serviceName", "audit-demo")
                         .put("consentId", CONSENT_ID.toString());
                 app.getBean(AuditRepository.class).saveBatch(Map.of(legacyId, legacyBody));
 
@@ -117,7 +119,7 @@ class AuditFailoverIT {
                 assertEquals(9, stored.size());
                 assertEquals(legacyBody.toString(), stored.get(legacyId));
                 for (var entry : backlog.entrySet()) {
-                    assertBody(json, entry.getValue(), stored.get(entry.getKey()));
+                    assertBody(objectMapper, entry.getValue(), stored.get(entry.getKey()));
                 }
                 assertEquals(8, audit.stats().databaseAccepted());
 
@@ -143,12 +145,12 @@ class AuditFailoverIT {
         return event;
     }
 
-    private static void assertBody(ObjectMapper json, CreateConsentEvent event, String body) throws Exception {
+    private static void assertBody(ObjectMapper objectMapper, CreateConsentEvent event, String body) throws Exception {
         assertNotNull(body);
-        var message = json.readTree(body);
-        assertEquals(5, message.size());
+        var message = objectMapper.readTree(body);
+        assertEquals(4, message.size());
         assertEquals(event.id().toString(), message.path("id").asText());
-        assertEquals("audit-demo", message.path("serviceName").asText());
+        assertFalse(message.has("serviceName"));
         assertEquals(event.getOccurredAt().toString(), message.path("occurredAt").asText());
         assertEquals(event.getType(), message.path("type").asText());
         var params = message.path("params");

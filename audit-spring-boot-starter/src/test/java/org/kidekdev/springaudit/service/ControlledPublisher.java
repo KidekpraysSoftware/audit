@@ -1,6 +1,8 @@
-package org.kidekdev.springaudit.delivery;
+package org.kidekdev.springaudit.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import org.kidekdev.springaudit.enums.Lane;
+import org.kidekdev.springaudit.kafka.AuditPublisher;
 
 import java.time.Duration;
 import java.util.Optional;

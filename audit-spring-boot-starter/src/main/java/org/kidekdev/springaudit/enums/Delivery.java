@@ -1,4 +1,4 @@
-package org.kidekdev.springaudit.delivery;
+package org.kidekdev.springaudit.enums;
 
 public enum Delivery {
     ACKNOWLEDGED, FAILED, DEFERRED

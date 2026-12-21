@@ -1,13 +1,14 @@
-package org.kidekdev.springaudit.delivery;
+package org.kidekdev.springaudit.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.junit.jupiter.api.Test;
-import org.kidekdev.springaudit.api.AuditEvent;
-import org.kidekdev.springaudit.api.AuditService;
 import org.kidekdev.springaudit.config.AuditProperties;
-import org.kidekdev.springaudit.kafka.KafkaAuditBackupService;
+import org.kidekdev.springaudit.dto.AuditEvent;
+import org.kidekdev.springaudit.enums.BackupMode;
+import org.kidekdev.springaudit.kafka.AuditPublisher;
+import org.kidekdev.springaudit.persistence.AuditRepository;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.integration.channel.QueueChannel;
 import org.springframework.integration.endpoint.PollingConsumer;
@@ -29,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-class AuditDeliveryTest {
+class AuditServiceImplTest {
     @Test
     void flushesTheWholeIngressSnapshotAt300WithoutWaitingOnCallingThread() throws Exception {
         var dispatchEntered = new CountDownLatch(1);
@@ -87,10 +88,10 @@ class AuditDeliveryTest {
     @SuppressWarnings("unchecked")
     void kafkaBackupPersistsPressureFlushAndUnconfirmedShutdownMessage() throws Exception {
         var config = new AuditProperties();
-        config.setBackupMode(AuditProperties.BackupMode.KAFKA);
+        config.setBackupMode(BackupMode.KAFKA);
         config.setIngressFlushThreshold(2);
         config.setShutdownTimeout(Duration.ofSeconds(2));
-        var json = JsonMapper.builder().addModule(new JavaTimeModule()).build();
+        var objectMapper = JsonMapper.builder().addModule(new JavaTimeModule()).build();
         var releaseDispatch = new CountDownLatch(1);
         var enteredDispatch = new CountDownLatch(1);
         var publisher = new ControlledPublisher(() -> {
@@ -105,14 +106,14 @@ class AuditDeliveryTest {
         }).when(consumer).stop(any(Runnable.class));
         var backupAck = new CompletableFuture<SendResult<String, JsonNode>>();
         when(template.sendDefault(anyString(), any(JsonNode.class))).thenReturn(backupAck);
-        var backup = new KafkaAuditBackupService(template, consumer, publisher, json, Runnable::run);
+        var backup = new KafkaAuditBackupServiceImpl(template, consumer, publisher, objectMapper, Runnable::run);
 
         var inFlight = new TestAuditEvent();
         var first = new TestAuditEvent();
         var second = new TestAuditEvent();
         CompletionStage<Void> shutdownReceipt;
-        try (var context = context(() -> new AuditDelivery(config, backup, publisher,
-                new QueueChannel(config.getCapacity()), json, "test"))) {
+        try (var context = context(() -> new AuditServiceImpl(config, backup, publisher,
+                new QueueChannel(config.getCapacity()), objectMapper))) {
             var audit = context.getBean(AuditService.class);
             shutdownReceipt = audit.audit(inFlight);
             try {
@@ -140,17 +141,19 @@ class AuditDeliveryTest {
     private static AnnotationConfigApplicationContext context(AuditRepository db, AuditPublisher publisher) {
         var config = new AuditProperties();
         config.setShutdownTimeout(Duration.ofSeconds(2));
-        var json = JsonMapper.builder().addModule(new JavaTimeModule()).build();
-        return context(() -> new AuditDelivery(config, db, publisher, new QueueChannel(config.getCapacity()), json, "test"));
+        var objectMapper = JsonMapper.builder().addModule(new JavaTimeModule()).build();
+        var backup = new AuditBackupServiceImpl(db, publisher, objectMapper, config);
+        return context(() -> new AuditServiceImpl(config, backup, publisher,
+                new QueueChannel(config.getCapacity()), objectMapper));
     }
 
-    private static AnnotationConfigApplicationContext context(Supplier<AuditDelivery> service) {
+    private static AnnotationConfigApplicationContext context(Supplier<AuditServiceImpl> service) {
         var context = new AnnotationConfigApplicationContext();
         context.register(IntegrationSupport.class);
-        context.registerBean("auditService", AuditDelivery.class, service,
+        context.registerBean("auditService", AuditServiceImpl.class, service,
                 definition -> ((org.springframework.beans.factory.support.AbstractBeanDefinition) definition).setDestroyMethodName(""));
         context.registerBean("auditIngressConsumer", PollingConsumer.class,
-                () -> context.getBean(AuditDelivery.class).ingressConsumer());
+                () -> context.getBean(AuditServiceImpl.class).ingressConsumer());
         context.refresh();
         return context;
     }

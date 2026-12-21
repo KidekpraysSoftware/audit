@@ -3,15 +3,15 @@ package org.kidekdev.springaudit.demo.support;
 import jakarta.persistence.EntityManagerFactory;
 import org.kidekdev.springaudit.config.AuditPersistenceConfiguration;
 import org.kidekdev.springaudit.config.AuditProperties;
-import org.kidekdev.springaudit.delivery.AuditRepository;
+import org.kidekdev.springaudit.persistence.AuditRepository;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
-import javax.sql.DataSource;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import javax.sql.DataSource;
 
 public final class TestSchema implements AutoCloseable {
     public static final String JDBC = "jdbc:postgresql://127.0.0.1:"

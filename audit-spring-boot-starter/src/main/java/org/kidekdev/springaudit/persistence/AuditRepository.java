@@ -1,6 +1,8 @@
-package org.kidekdev.springaudit.delivery;
+package org.kidekdev.springaudit.persistence;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import org.kidekdev.springaudit.dto.Claim;
+import org.kidekdev.springaudit.enums.Delivery;
 
 import java.time.Duration;
 import java.util.Map;

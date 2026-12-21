@@ -1,4 +1,7 @@
-package org.kidekdev.springaudit.api;
+package org.kidekdev.springaudit.service;
+
+import org.kidekdev.springaudit.dto.AuditEvent;
+import org.kidekdev.springaudit.dto.AuditStats;
 
 import java.util.concurrent.CompletionStage;
 

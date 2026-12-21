@@ -1,4 +1,4 @@
-package org.kidekdev.springaudit.api;
+package org.kidekdev.springaudit.dto;
 
 public record AuditStats(long kafkaAcknowledged, long databaseAccepted, long rejected,
                          long kafkaFailures, long databaseFailures, long databaseBatches,

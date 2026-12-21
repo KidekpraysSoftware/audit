@@ -1,4 +1,4 @@
-package org.kidekdev.springaudit.api;
+package org.kidekdev.springaudit.dto;
 
 import lombok.Getter;
 
@@ -33,5 +33,5 @@ public abstract class AuditEvent {
         return id;
     }
 
-    public abstract AuditMessage toMessage(String serviceName);
+    public abstract AuditMessage toMessage();
 }
