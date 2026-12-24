@@ -9,7 +9,6 @@ import org.kidekdev.springaudit.config.ConditionOnAuditEnabled;
 import org.kidekdev.springaudit.enums.Lane;
 import org.kidekdev.springaudit.kafka.AuditPublisher;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.AcknowledgingMessageListener;
 import org.springframework.kafka.listener.KafkaMessageListenerContainer;
@@ -34,7 +33,6 @@ import java.util.function.IntConsumer;
 @Slf4j
 @Service
 @ConditionOnAuditEnabled
-@ConditionalOnProperty(prefix = "audit", name = "backup-mode", havingValue = "kafka")
 public final class KafkaAuditBackupServiceImpl implements AuditBackupService {
     private final KafkaTemplate<String, JsonNode> template;
     private final KafkaMessageListenerContainer<String, String> consumer;

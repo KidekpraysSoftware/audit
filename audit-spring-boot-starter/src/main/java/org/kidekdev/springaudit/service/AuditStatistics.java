@@ -8,9 +8,6 @@ import java.util.concurrent.atomic.LongAdder;
 
 import static org.kidekdev.springaudit.enums.AuditCounter.BACKUP_KAFKA_ACCEPTED;
 import static org.kidekdev.springaudit.enums.AuditCounter.BACKUP_KAFKA_FAILURES;
-import static org.kidekdev.springaudit.enums.AuditCounter.DATABASE_ACCEPTED;
-import static org.kidekdev.springaudit.enums.AuditCounter.DATABASE_BATCHES;
-import static org.kidekdev.springaudit.enums.AuditCounter.DATABASE_FAILURES;
 import static org.kidekdev.springaudit.enums.AuditCounter.KAFKA_ACKNOWLEDGED;
 import static org.kidekdev.springaudit.enums.AuditCounter.KAFKA_FAILURES;
 import static org.kidekdev.springaudit.enums.AuditCounter.RECOVERED;
@@ -34,8 +31,7 @@ final class AuditStatistics {
     }
 
     AuditStats snapshot(int pending, int kafkaInFlight) {
-        return new AuditStats(sum(KAFKA_ACKNOWLEDGED), sum(DATABASE_ACCEPTED), sum(REJECTED),
-                sum(KAFKA_FAILURES), sum(DATABASE_FAILURES), sum(DATABASE_BATCHES), sum(RECOVERED),
+        return new AuditStats(sum(KAFKA_ACKNOWLEDGED), sum(REJECTED), sum(KAFKA_FAILURES), sum(RECOVERED),
                 pending, kafkaInFlight, sum(BACKUP_KAFKA_ACCEPTED), sum(BACKUP_KAFKA_FAILURES));
     }
 

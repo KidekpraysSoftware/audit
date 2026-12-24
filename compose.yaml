@@ -6,19 +6,16 @@ services:
     build: .
     image: kidekaudit:spring-boot3
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/audit
       AUDIT_MAINKAFKA_BOOTSTRAPSERVERS: kafka-main:9094
       AUDIT_RESERVEKAFKA_BOOTSTRAPSERVERS: kafka-reserve:9094
       AUDIT_BACKUPKAFKA_BOOTSTRAPSERVERS: kafka-backup:9094
-      AUDIT_BACKUPMODE: '${AUDIT_BACKUP_MODE:-db}'
-      SPRING_JPA_HIBERNATE_DDL_AUTO: '${SPRING_JPA_HIBERNATE_DDL_AUTO:-validate}'
       AUDIT_MAINKAFKA_TEMPLATE_DEFAULTTOPIC:
       AUDIT_RESERVEKAFKA_TEMPLATE_DEFAULTTOPIC:
     ports:
       - target: 18080
         host_ip: 127.0.0.1
     depends_on:
-      postgres:
+      kafka-backup:
         condition: service_healthy
     healthcheck:
       test: ['CMD', 'bash', '-c', 'exec 3<>/dev/tcp/127.0.0.1/18080']
@@ -26,22 +23,6 @@ services:
       timeout: 2s
       retries: 20
     stop_grace_period: 45s
-
-  postgres:
-    image: postgres:17
-    environment:
-      POSTGRES_DB: audit
-      POSTGRES_USER: audit
-      POSTGRES_PASSWORD: audit-local
-    ports:
-      - '127.0.0.1:${AUDIT_POSTGRES_PORT:-35432}:5432'
-    volumes:
-      - postgres-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U audit -d audit']
-      interval: 3s
-      timeout: 3s
-      retries: 20
 
   kafka-main:
     image: apache/kafka:4.3.2
@@ -102,7 +83,6 @@ services:
     healthcheck: *kafka-healthcheck
 
 volumes:
-  postgres-data:
   main-data:
   reserve-kraft-data:
   backup-kraft-data:

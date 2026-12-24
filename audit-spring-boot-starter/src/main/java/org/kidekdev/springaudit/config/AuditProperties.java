@@ -2,7 +2,6 @@ package org.kidekdev.springaudit.config;
 
 import lombok.Getter;
 import lombok.Setter;
-import org.kidekdev.springaudit.enums.BackupMode;
 import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.NestedConfigurationProperty;
@@ -15,7 +14,6 @@ import java.time.Duration;
 @ConfigurationProperties("audit")
 public class AuditProperties {
     private boolean enabled;
-    private BackupMode backupMode = BackupMode.DB;
     @NestedConfigurationProperty
     private KafkaProperties mainKafka;
     @NestedConfigurationProperty
@@ -27,7 +25,6 @@ public class AuditProperties {
     private int batchSize = 128;
     private int ingressFlushThreshold = 300;
     private Duration ingressPollInterval = Duration.ofSeconds(1);
-    private Duration lease = Duration.ofSeconds(30);
     private Duration shutdownTimeout = Duration.ofSeconds(30);
 
     void validate() {
@@ -39,9 +36,6 @@ public class AuditProperties {
         }
         if (ingressPollInterval.toMillis() < 1) {
             throw new IllegalArgumentException("audit.ingress-poll-interval must be at least 1ms");
-        }
-        if (backupMode == BackupMode.DB && lease.compareTo(Duration.ofSeconds(20)) < 0) {
-            throw new IllegalArgumentException("audit.lease must be at least 20s in DB mode");
         }
     }
 }

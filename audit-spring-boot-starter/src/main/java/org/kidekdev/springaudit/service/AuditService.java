@@ -7,7 +7,7 @@ import java.util.concurrent.CompletionStage;
 
 public interface AuditService {
     /**
-     * Enqueues the immutable event. The receipt completes after a Kafka ACK or a PostgreSQL commit.
+     * Enqueues the immutable event. The receipt completes after an ACK from audit Kafka or backup Kafka.
      * Retry an unconfirmed event using its original UUID.
      */
     CompletionStage<Void> audit(AuditEvent event);

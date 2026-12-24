@@ -1,12 +1,9 @@
 package org.kidekdev.springaudit.demo.delivery;
 
-import jakarta.persistence.EntityManagerFactory;
 import org.junit.jupiter.api.Test;
 import org.kidekdev.springaudit.demo.AuditDemoApplication;
 import org.kidekdev.springaudit.demo.dto.CreateConsentEvent;
 import org.kidekdev.springaudit.demo.support.DockerAuditLab;
-import org.kidekdev.springaudit.demo.support.TestSchema;
-import org.kidekdev.springaudit.persistence.AuditRepository;
 import org.kidekdev.springaudit.service.AuditBackupService;
 import org.kidekdev.springaudit.service.AuditService;
 import org.kidekdev.springaudit.service.KafkaAuditBackupServiceImpl;
@@ -34,13 +31,11 @@ class AuditKafkaBackupIT {
         DockerAuditLab.createBackupTopic(topic);
 
         try {
-            DockerAuditLab.stop("postgres", "kafka-main", "kafka-reserve");
+            DockerAuditLab.stop("kafka-main", "kafka-reserve");
             var first = event();
             var second = event();
             try (var app = kafkaApp(topic, group)) {
                 assertInstanceOf(KafkaAuditBackupServiceImpl.class, app.getBean(AuditBackupService.class));
-                assertTrue(app.getBeansOfType(EntityManagerFactory.class).isEmpty());
-                assertTrue(app.getBeansOfType(AuditRepository.class).isEmpty());
 
                 var audit = app.getBean(AuditService.class);
                 var firstReceipt = audit.audit(first).toCompletableFuture();
@@ -48,7 +43,6 @@ class AuditKafkaBackupIT {
                 firstReceipt.get(12, TimeUnit.SECONDS);
                 secondReceipt.get(12, TimeUnit.SECONDS);
                 assertEquals(2, audit.stats().backupKafkaAccepted());
-                assertEquals(0, audit.stats().databaseAccepted());
                 awaitPaused(app);
                 assertEquals(0, DockerAuditLab.committedBackupOffsets(group));
             }
@@ -74,7 +68,7 @@ class AuditKafkaBackupIT {
                 assertEquals(0, audit.stats().pending());
             }
         } finally {
-            DockerAuditLab.start("postgres", "kafka-main", "kafka-reserve", "kafka-backup");
+            DockerAuditLab.start("kafka-main", "kafka-reserve", "kafka-backup");
         }
     }
 
@@ -85,8 +79,7 @@ class AuditKafkaBackupIT {
 
     private static ConfigurableApplicationContext kafkaApp(String topic, String group) {
         return new SpringApplicationBuilder(AuditDemoApplication.class).web(WebApplicationType.NONE).run(
-                "--spring.datasource.url=" + TestSchema.JDBC,
-                "--audit.backup-mode=kafka", "--audit.backup-kafka-pause=2s", "--audit.ingress-flush-threshold=0",
+                "--audit.backup-kafka-pause=2s", "--audit.ingress-flush-threshold=0",
                 "--audit.main-kafka.bootstrap-servers=" + MAIN,
                 "--audit.reserve-kafka.bootstrap-servers=" + RESERVE,
                 "--audit.backup-kafka.bootstrap-servers=" + BACKUP,

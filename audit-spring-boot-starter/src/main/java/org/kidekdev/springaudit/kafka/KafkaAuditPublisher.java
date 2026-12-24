@@ -135,25 +135,6 @@ public final class KafkaAuditPublisher implements AuditPublisher {
     }
 
     @Override
-    public int remaining(Lane lane) {
-        int mainSlots = remaining(mainBreaker, lane == Lane.LIVE ? mainLiveSlots : mainRecoverySlots);
-        return mainSlots > 0 ? mainSlots : remaining(reserveBreaker, lane == Lane.LIVE ? reserveLiveSlots : reserveRecoverySlots);
-    }
-
-    private static int remaining(CircuitBreaker breaker, Semaphore permits) {
-        int slots = permits.availablePermits();
-        if (slots == 0 || breaker.getState() == CircuitBreaker.State.CLOSED) {
-            return slots;
-        }
-        // Let the recovery poller trigger half-open on demand, even with no incoming events.
-        if (!breaker.tryAcquirePermission()) {
-            return 0;
-        }
-        breaker.releasePermission();
-        return 1;
-    }
-
-    @Override
     public int inFlight() {
         return totalPermits - availablePermits();
     }

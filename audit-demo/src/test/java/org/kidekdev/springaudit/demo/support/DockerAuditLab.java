@@ -106,7 +106,7 @@ public final class DockerAuditLab {
         }
     }
 
-    @SuppressWarnings("BusyWait") // Integration tests sample external Kafka or PostgreSQL state until the deadline.
+    @SuppressWarnings("BusyWait") // Integration tests sample external Kafka state until the deadline.
     public static void eventually(BooleanSupplier condition, Duration wait) throws InterruptedException {
         long deadline = System.nanoTime() + wait.toNanos();
         while (!condition.getAsBoolean()) {

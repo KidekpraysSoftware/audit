@@ -11,8 +11,6 @@ import java.util.concurrent.CompletionStage;
 public interface AuditPublisher {
     Optional<CompletionStage<Void>> send(UUID id, JsonNode payload, Lane lane);
 
-    int remaining(Lane lane);
-
     int inFlight();
 
     default Duration recoveryTimeout() {

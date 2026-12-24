@@ -9,18 +9,12 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 
 final class ControlledPublisher implements AuditPublisher {
     final CompletableFuture<Void> result = new CompletableFuture<>();
-    final CountDownLatch sent = new CountDownLatch(1);
     final AtomicInteger sends = new AtomicInteger();
     private final Runnable beforeSend;
-
-    ControlledPublisher() {
-        this(() -> {});
-    }
 
     ControlledPublisher(Runnable beforeSend) {
         this.beforeSend = beforeSend;
@@ -30,13 +24,7 @@ final class ControlledPublisher implements AuditPublisher {
     public Optional<CompletionStage<Void>> send(UUID id, JsonNode payload, Lane lane) {
         beforeSend.run();
         sends.incrementAndGet();
-        sent.countDown();
         return Optional.of(result);
-    }
-
-    @Override
-    public int remaining(Lane lane) {
-        return 0;
     }
 
     @Override

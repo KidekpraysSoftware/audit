@@ -13,7 +13,6 @@ import org.apache.kafka.common.serialization.StringSerializer;
 import org.kidekdev.springaudit.kafka.KafkaAuditPublisher;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
@@ -196,7 +195,6 @@ public class AuditKafkaConfiguration {
 
     @Configuration(proxyBeanMethods = false)
     @ConditionOnAuditEnabled
-    @ConditionalOnProperty(prefix = "audit", name = "backup-mode", havingValue = "kafka")
     static class KafkaBackupConfiguration {
         private static final String PREFIX = "audit.backup-kafka";
 

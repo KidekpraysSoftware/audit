@@ -2,11 +2,8 @@ package org.kidekdev.springaudit.enums;
 
 public enum AuditCounter {
     KAFKA_ACKNOWLEDGED,
-    DATABASE_ACCEPTED,
     REJECTED,
     KAFKA_FAILURES,
-    DATABASE_FAILURES,
-    DATABASE_BATCHES,
     RECOVERED,
     BACKUP_KAFKA_ACCEPTED,
     BACKUP_KAFKA_FAILURES

@@ -11,7 +11,6 @@ import org.kidekdev.springaudit.dto.AuditEvent;
 import org.kidekdev.springaudit.dto.AuditMessage;
 import org.kidekdev.springaudit.dto.AuditStats;
 import org.kidekdev.springaudit.enums.AuditCounter;
-import org.kidekdev.springaudit.enums.BackupMode;
 import org.kidekdev.springaudit.ingress.SpringAuditIngress;
 import org.kidekdev.springaudit.kafka.AuditPublisher;
 import org.kidekdev.springaudit.mapper.AuditMessageMapper;
@@ -43,9 +42,6 @@ import java.util.concurrent.TimeoutException;
 
 import static org.kidekdev.springaudit.enums.AuditCounter.BACKUP_KAFKA_ACCEPTED;
 import static org.kidekdev.springaudit.enums.AuditCounter.BACKUP_KAFKA_FAILURES;
-import static org.kidekdev.springaudit.enums.AuditCounter.DATABASE_ACCEPTED;
-import static org.kidekdev.springaudit.enums.AuditCounter.DATABASE_BATCHES;
-import static org.kidekdev.springaudit.enums.AuditCounter.DATABASE_FAILURES;
 import static org.kidekdev.springaudit.enums.AuditCounter.KAFKA_ACKNOWLEDGED;
 import static org.kidekdev.springaudit.enums.AuditCounter.KAFKA_FAILURES;
 import static org.kidekdev.springaudit.enums.AuditCounter.REJECTED;
@@ -60,7 +56,6 @@ public final class AuditServiceImpl implements AuditService, AutoCloseable {
     private final AuditProperties config;
     private final AuditBackupService backupService;
     private final AuditPublisher publisher;
-    private final boolean kafkaBackup;
     private final AuditMessageMapper auditMessageMapper;
     private final ObjectMapper objectMapper;
     private final SpringAuditIngress<Pending> ingress;
@@ -82,7 +77,6 @@ public final class AuditServiceImpl implements AuditService, AutoCloseable {
         this.config = config;
         this.backupService = backupService;
         this.publisher = publisher;
-        kafkaBackup = config.getBackupMode() == BackupMode.KAFKA;
         this.auditMessageMapper = auditMessageMapper;
         this.objectMapper = objectMapper;
         backup = new ArrayBlockingQueue<>(config.getCapacity());
@@ -183,7 +177,6 @@ public final class AuditServiceImpl implements AuditService, AutoCloseable {
     }
 
     private void writeBackup() {
-        long backoff = 100;
         try {
             while (!flushing) {
                 Pending first = backup.poll(50, TimeUnit.MILLISECONDS);
@@ -193,19 +186,7 @@ public final class AuditServiceImpl implements AuditService, AutoCloseable {
                 var batch = new ArrayList<Pending>();
                 batch.add(first);
                 backup.drainTo(batch, config.getBatchSize() - 1);
-                if (persist(batch)) {
-                    backoff = 100;
-                } else if (accepting) {
-                    // Retry at a bounded backoff while the storage is unavailable.
-                    //noinspection BusyWait
-                    Thread.sleep(backoff);
-                    backoff = Math.min(1_000, backoff * 2);
-                    if (!accepting) {
-                        continue;
-                    }
-                    // A recovered Kafka can drain this batch without checking ingress pressure again.
-                    batch.forEach(this::sendToKafka);
-                }
+                writeBackupBatch(batch);
             }
             flushPending();
         } catch (InterruptedException e) {
@@ -222,15 +203,11 @@ public final class AuditServiceImpl implements AuditService, AutoCloseable {
             if (batch.isEmpty()) {
                 return;
             }
-            if (!persist(batch)) {
-                // Pause between storage retries within the shutdown deadline.
-                //noinspection BusyWait
-                Thread.sleep(100);
-            }
+            writeBackupBatch(batch);
         }
     }
 
-    private boolean persist(List<Pending> batch) throws InterruptedException {
+    private void writeBackupBatch(List<Pending> batch) throws InterruptedException {
         var messages = new LinkedHashMap<UUID, JsonNode>();
         for (Pending entry : batch) {
             messages.putIfAbsent(entry.id(), entry.payload());
@@ -239,25 +216,9 @@ public final class AuditServiceImpl implements AuditService, AutoCloseable {
         try {
             results = backupService.saveFailed(messages);
         } catch (RuntimeException e) {
-            if (kafkaBackup) {
-                batch.forEach(entry -> failKafkaBackup(entry, e));
-                return true;
-            }
-            statistics.increment(DATABASE_FAILURES);
-            log.debug("Audit backup write failed: {}", e.getClass().getSimpleName());
-            return false;
+            batch.forEach(entry -> failKafkaBackup(entry, e));
+            return;
         }
-        if (kafkaBackup) {
-            awaitKafkaBackup(batch, results);
-        } else {
-            statistics.increment(DATABASE_BATCHES);
-            batch.forEach(entry -> acknowledge(entry, DATABASE_ACCEPTED));
-        }
-        return true;
-    }
-
-    private void awaitKafkaBackup(List<Pending> batch, Map<UUID, CompletableFuture<Void>> results)
-            throws InterruptedException {
         var writes = batch.stream().map(entry -> results.get(entry.id()).handle((ignored, error) -> {
             if (error == null) {
                 acknowledge(entry, BACKUP_KAFKA_ACCEPTED);
